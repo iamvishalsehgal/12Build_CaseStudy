@@ -1,0 +1,5 @@
+# Local AI coding agent configuration
+.agents/
+.claude/
+skills-lock.json
+12Build_-_AI_Engineer_case_-_Document_classification_revised.pdf
