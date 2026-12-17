@@ -30,47 +30,49 @@ The architecture keeps document retrieval, extraction, and classification replac
 8. As an integration engineer, I want **Confidence** documented consistently for classified and ambiguous outcomes, so that I do not interpret it as an unsupported calibrated probability.
 9. As an integration engineer, I want **Confidence** to be a 0.0–1.0 strongest-candidate score and null when the selected method cannot produce a meaningful score, so that the API never fabricates a value.
 10. As a maintainer, I want a pure Python public handler usable locally and from a Lambda entry point, so that one implementation supports local validation and deployment.
-11. As a maintainer, I want document retrieval behind an interface, so that live HTTP, fixture, and mock sources can be changed independently.
-12. As a maintainer, I want mock retrieval as the default test source, so that tests are deterministic and require no external service.
-13. As a maintainer, I want an HTTP retrieval adapter, so that a real document URL can be retrieved without coupling retrieval to classification.
-14. As a maintainer, I want HTTP and HTTPS URL validation, blocking of private, link-local, loopback, reserved, and otherwise internal destinations, and validation of every redirect destination before following it, so that document retrieval is resistant to SSRF.
-15. As a maintainer, I want retrieval requests to use timeouts and a maximum download size, so that hung or oversized responses fail safely.
-16. As a maintainer, I want retrieval failures reported as explicit, machine-readable **Processing Error** results that preserve `request_id`, so that callers can handle failures reliably.
-17. As a maintainer, I want text extraction behind an interface, so that extractors can be changed or compared independently.
-18. As a maintainer, I want a lightweight local PDF text extractor in the first implementation, so that extraction requires no paid API.
-19. As a maintainer, I want valid, sparse, empty, and corrupted PDF extraction outcomes tested separately, so that extraction quality is visible without contaminating classification data.
-20. As a maintainer, I want textless or unreadable PDFs handled explicitly, so that the service never claims to understand unseen content.
-21. As a maintainer, I want OCR kept out of the first implementation, so that scanned or image-only PDFs are documented as unsupported rather than silently handled.
-22. As a maintainer, I want drawings with little extractable text to remain ambiguous or support only a conservative evidence-based decision, so that sparse evidence is not presented as full understanding.
-23. As a maintainer, I want extracted text to be the primary signal and filename or metadata to be supporting evidence, so that classification follows document purpose rather than only naming conventions.
-24. As a maintainer, I want each classifier approach exposed through a common interface, so that rules and a lightweight learned classifier can be compared without changing the public service.
-25. As a maintainer, I want the rules-first baseline implemented before adding a lightweight learned classifier, so that simplicity wins unless evidence supports more complexity.
-26. As a maintainer, I want additional complexity justified by held-out results, error analysis, and representative data, so that synthetic scores alone do not establish production reliability.
-27. As a maintainer, I want ambiguous predictions reported rather than silently excluded, so that classification accuracy is not separated from operational coverage.
-28. As a maintainer, I want automation coverage reported alongside classification quality, so that accuracy, ambiguity, and automation trade-offs are understandable.
-29. As a maintainer, I want held-out macro-F1, per-category precision and recall, a confusion matrix, and ambiguous rate, so that category-level failures are visible.
-30. As a maintainer, I want retrieval and extraction failures reported separately from classification metrics, so that processing failures cannot improve or worsen classifier scores.
-31. As a maintainer, I want filename-only and extraction-enabled baselines compared, so that the contribution of extracted text is measurable.
-32. As a maintainer, I want the ambiguity threshold, if used, selected only from validation data and a conservative initial behavior, so that threshold tuning cannot leak into final-test interpretation.
-33. As a maintainer, I want separate training, validation, and final-test datasets, so that final-test data remains unbiased.
-34. As a maintainer, I want no template, project, or document-family leakage between dataset splits, so that results do not overstate synthetic generalization.
-35. As a maintainer, I want synthetic PDFs generated deterministically, so that test runs are repeatable.
-36. As a maintainer, I want fixture coverage for all six API categories, positive **Other** examples, and ambiguous examples, so that all public category outcomes are exercised.
-37. As a maintainer, I want classification fixtures separated from extraction and retrieval fixtures, so that processing failures are never mislabeled as classification categories.
-38. As a maintainer, I want retrieval fixtures covering existing documents, missing documents, invalid URLs, SSRF destinations, redirects, timeouts, and oversized downloads.
-39. As a maintainer, I want extraction fixtures covering valid text, sparse text, empty text, and corrupted PDFs.
-40. As a maintainer, I want actual measured results in the evaluation report, so that the walkthrough contains no invented scores.
-41. As a maintainer, I want synthetic-data limitations stated prominently, so that fixture performance is not presented as production reliability.
-42. As a maintainer, I want the walkthrough to explain what worked, what failed, and what was learned, so that error analysis is part of the hand-in.
-43. As a maintainer, I want a request for anonymized representative examples included for follow-up, so that Lodewijk can support stronger validation if examples can be shared safely.
+11. As a maintainer, I want document retrieval behind a replaceable interface, so that fixture and future retrieval implementations can be changed independently.
+12. As a maintainer, I want fixture-backed retrieval as the default source, so that tests are deterministic and require no external service.
+13. As a maintainer, I want fixture names looked up exactly within the configured in-memory fixture mapping, so that retrieval cannot access arbitrary local files.
+14. As a maintainer, I want malformed mock URLs and path-traversal attempts rejected, so that fixture retrieval remains a controlled in-memory boundary.
+15. As a maintainer, I want known fixture URLs to return deterministic document bytes and unknown fixture names to return a machine-readable `DOCUMENT_NOT_FOUND` processing error.
+16. As a maintainer, I want text extraction behind an interface, so that extractors can be changed or compared independently.
+17. As a maintainer, I want a lightweight local PDF text extractor in the first implementation, so that extraction requires no paid API.
+18. As a maintainer, I want valid, sparse, empty, and corrupted PDF extraction outcomes tested separately, so that extraction quality is visible without contaminating classification data.
+19. As a maintainer, I want textless or unreadable PDFs handled explicitly, so that the service never claims to understand unseen content.
+20. As a maintainer, I want OCR kept out of the first implementation, so that scanned or image-only PDFs are documented as unsupported rather than silently handled.
+21. As a maintainer, I want drawings with little extractable text to remain ambiguous or support only a conservative evidence-based decision, so that sparse evidence is not presented as full understanding.
+22. As a maintainer, I want extracted text to be the primary signal and filename or metadata to be supporting evidence, so that classification follows document purpose rather than only naming conventions.
+23. As a maintainer, I want each classifier approach exposed through a common interface, so that rules and a lightweight learned classifier can be compared without changing the public service.
+24. As a maintainer, I want the rules-first baseline implemented before adding a lightweight learned classifier, so that simplicity wins unless evidence supports more complexity.
+25. As a maintainer, I want additional complexity justified by held-out results, error analysis, and representative data, so that synthetic scores alone do not establish production reliability.
+26. As a maintainer, I want ambiguous predictions reported rather than silently excluded, so that classification accuracy is not separated from operational coverage.
+27. As a maintainer, I want automation coverage reported alongside classification quality, so that accuracy, ambiguity, and automation trade-offs are understandable.
+28. As a maintainer, I want held-out macro-F1, per-category precision and recall, a confusion matrix, and ambiguous rate, so that category-level failures are visible.
+29. As a maintainer, I want retrieval and extraction failures reported separately from classification metrics, so that processing failures cannot improve or worsen classifier scores.
+30. As a maintainer, I want filename-only and extraction-enabled baselines compared, so that the contribution of extracted text is measurable.
+31. As a maintainer, I want the ambiguity threshold, if used, selected only from validation data and a conservative initial behavior, so that threshold tuning cannot leak into final-test interpretation.
+32. As a maintainer, I want separate training, validation, and final-test datasets, so that final-test data remains unbiased.
+33. As a maintainer, I want no template, project, or document-family leakage between dataset splits, so that results do not overstate synthetic generalization.
+34. As a maintainer, I want synthetic PDFs generated deterministically, so that test runs are repeatable.
+35. As a maintainer, I want fixture coverage for all six API categories, positive **Other** examples, and ambiguous examples, so that all public category outcomes are exercised.
+36. As a maintainer, I want classification fixtures separated from extraction and retrieval fixtures, so that processing failures are never mislabeled as classification categories.
+37. As a maintainer, I want retrieval fixtures covering existing documents, missing documents, invalid URLs, and path-traversal attempts.
+38. As a maintainer, I want extraction fixtures covering valid text, sparse text, empty text, and corrupted PDFs.
+39. As a maintainer, I want actual measured results in the evaluation report, so that the walkthrough contains no invented scores.
+40. As a maintainer, I want synthetic-data limitations stated prominently, so that fixture performance is not presented as production reliability.
+41. As a maintainer, I want the walkthrough to explain what worked, what failed, and what was learned, so that error analysis is part of the hand-in.
+42. As a maintainer, I want a request for anonymized representative examples included for follow-up, so that Lodewijk can support stronger validation if examples can be shared safely.
 
 ## Implementation Decisions
 
 - Start with transparent rules using extracted text as primary evidence and filename or metadata as supporting evidence.
 - Keep retrieval, extraction, and classification behind replaceable interfaces.
 - Keep one pure Python public handler usable both locally and from a Lambda entry point.
-- Use mock retrieval for deterministic tests and a separate HTTP retrieval adapter for live document retrieval.
-- Retrieve only validated HTTP or HTTPS URLs. Block private, loopback, link-local, reserved, and otherwise internal destination classes. Revalidate every redirect destination and preserve timeout and maximum-download-size controls.
+- Use fixture-backed retrieval for deterministic tests and keep retrieval behind the existing replaceable interface.
+- Live HTTP retrieval and SSRF protection are potential future extensions, not implementation requirements for the initial service.
+- Look up fixture names exactly in the configured in-memory fixture mapping. Do not resolve fixture names to filesystem paths.
+- Reject malformed mock URLs and path-traversal attempts with `INVALID_DOCUMENT_URL`.
+- Return `DOCUMENT_NOT_FOUND` for a syntactically valid fixture URL whose key is absent from the fixture mapping.
 - Return `request_id`, `status`, `category`, `confidence`, and structured processing error fields when applicable.
 - `status` is `classified` or `ambiguous`. Ambiguous is an outcome status, not a seventh **Document Category**.
 - Use **Other** only for positive evidence that a **Document** falls outside the five named categories. Use ambiguous for insufficient or conflicting evidence.
@@ -89,11 +91,11 @@ The architecture keeps document retrieval, extraction, and classification replac
 
 ## Testing Decisions
 
-The highest-level external seam is the public classification handler. Tests at this seam inject mock retrieval and extraction and assert request correlation, classification or ambiguous status, category, confidence, structured processing errors, and SSRF-policy outcomes where retrieval behavior is caller-visible.
+The highest-level external seam is the public classification handler. Tests at this seam inject fixture retrieval and extraction and assert request correlation, classification or ambiguous status, category, confidence, and structured processing errors.
 
 The second seam is the classifier-comparison seam. It compares approaches against held-out synthetic fixtures and measures classification quality, ambiguity rate, coverage, and errors without asserting private implementation details. Threshold selection uses validation fixtures only; final-test fixtures are used once for final reporting.
 
-The third seam group consists of narrow adapter tests for retrieval and extraction. Retrieval tests cover existing documents, missing documents, invalid URLs, SSRF destinations, redirect destinations, timeouts, and oversized downloads. Extraction tests cover valid text, sparse text, empty text, and corrupted PDFs.
+The third seam group consists of narrow adapter tests for retrieval and extraction. Fixture retrieval tests cover known fixture lookup, missing documents, malformed mock URLs, and path-traversal attempts. Extraction tests cover valid text, sparse text, empty text, and corrupted PDFs.
 
 Classification fixtures cover all six API category identifiers, positive **Other** examples, and ambiguous examples. Extraction or retrieval failures must not be relabeled as classification categories. Fixture splits avoid template, project, and document-family leakage.
 
@@ -104,6 +106,7 @@ The evaluation report reports actual results only and labels synthetic-fixture p
 ## Out of Scope
 
 - AWS deployment or paid API dependencies; deployment does not require an AWS account or paid API.
+- Live HTTP or HTTPS retrieval, SSRF protection, DNS rebinding protection, redirect validation, TLS-specific handling, network timeouts, and download-size limits.
 - OCR for scanned or image-only PDFs.
 - Multi-label classification or assignment of more than one primary category.
 - Treating ambiguous as a seventh category.
@@ -111,5 +114,7 @@ The evaluation report reports actual results only and labels synthetic-fixture p
 - Cloud storage, authentication, tenant authorization, or persistent document indexing.
 
 ## Further Notes
+
+Live HTTP retrieval and SSRF protection may be considered as future extensions behind the existing replaceable retrieval interface.
 
 The repository hand-in should include the implementation, deterministic evaluation fixtures, reproducible evaluation commands, and a walkthrough covering design choices, measured results, failures, ambiguity semantics, and limitations.

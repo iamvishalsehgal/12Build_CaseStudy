@@ -1,27 +1,49 @@
+from base64 import b64decode
 from document_classifier.errors import ProcessingError
+from document_classifier.classification import RulesDocumentClassifier
+from document_classifier.extraction import PypdfTextExtractor
 from document_classifier.models import DocumentMetadata
+from document_classifier.retrieval import FixtureDocumentRetriever
 
 
-class MockRetriever:
-    def retrieve(self, url):
-        return b"mock document"
-
-
-class MockExtractor:
-    def extract(self, content, mime_type):
-        return "mock document text"
-
-
-class StubClassifier:
-    def classify(self, text, metadata):
-        return "ambiguous", None, None
+_DEFAULT_DOCUMENT_PDF = (
+    "JVBERi0xLjMKJZOMi54gUmVwb3J0TGFiIEdlbmVyYXRlZCBQREYgZG9jdW1lbnQgKG9wZW5zb3Vy"
+    "Y2UpCjEgMCBvYmoKPDwKL0YxIDIgMCBSCj4+CmVuZG9iagoyIDAgb2JqCjw8Ci9CYXNlRm9udCAv"
+    "SGVsdmV0aWNhIC9FbmNvZGluZyAvV2luQW5zaUVuY29kaW5nIC9OYW1lIC9GMSAvU3VidHlwZSAv"
+    "VHlwZTEgL1R5cGUgL0ZvbnQKPj4KZW5kb2JqCjMgMCBvYmoKPDwKL0NvbnRlbnRzIDcgMCBSIC9N"
+    "ZWRpYUJveCBbIDAgMCA1OTUuMjc1NiA4NDEuODg5OCBdIC9QYXJlbnQgNiAwIFIgL1Jlc291cmNl"
+    "cyA8PAovRm9udCAxIDAgUiAvUHJvY1NldCBbIC9QREYgL1RleHQgL0ltYWdlQiAvSW1hZ2VDIC9J"
+    "bWFnZUkgXQo+PiAvUm90YXRlIDAgL1RyYW5zIDw8Cgo+PiAKICAvVHlwZSAvUGFnZQo+PgplbmRv"
+    "YmoKNCAwIG9iago8PAovUGFnZU1vZGUgL1VzZU5vbmUgL1BhZ2VzIDYgMCBSIC9UeXBlIC9DYXRh"
+    "bG9nCj4+CmVuZG9iago1IDAgb2JqCjw8Ci9BdXRob3IgKGFub255bW91cykgL0NyZWF0aW9uRGF0"
+    "ZSAoRDoyMDAwMDEwMTAwMDAwMCswMCcwMCcpIC9DcmVhdG9yIChhbm9ueW1vdXMpIC9LZXl3b3Jk"
+    "cyAoKSAvTW9kRGF0ZSAoRDoyMDAwMDEwMTAwMDAwMCswMCcwMCcpIC9Qcm9kdWNlciAoUmVwb3J0"
+    "TGFiIFBERiBMaWJyYXJ5IC0gXChvcGVuc291cmNlXCkpIAogIC9TdWJqZWN0ICh1bnNwZWNpZmll"
+    "ZCkgL1RpdGxlICh1bnRpdGxlZCkgL1RyYXBwZWQgL0ZhbHNlCj4+CmVuZG9iago2IDAgb2JqCjw8"
+    "Ci9Db3VudCAxIC9LaWRzIFsgMyAwIFIgXSAvVHlwZSAvUGFnZXMKPj4KZW5kb2JqCjcgMCBvYmoK"
+    "PDwKL0ZpbHRlciBbIC9BU0NJSTg1RGVjb2RlIC9GbGF0ZURlY29kZSBdIC9MZW5ndGggMTM0Cj4+"
+    "CnN0cmVhbQpHYXBARTBhYFMhJ0xSNENuXUcsRmYuVmBoVEppLDkhbE9kTCdIS0lFY2dScWQjcERE"
+    "dEtKSCxqb0diMFtWXGMtcV5JVllba1hfVVNpcHJeIjxIPHE2XUVTYWVcLnVjNkJIYHRIPl4jJkJv"
+    "SDw8QVA9N0Y2azhSXlJyLShTUSIoNC8yZ0F+PmVuZHN0cmVhbQplbmRvYmoKeHJlZgowIDgKMDAw"
+    "MDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDYxIDAwMDAwIG4gCjAwMDAwMDAwOTIgMDAwMDAgbiAK"
+    "MDAwMDAwMDE5OSAwMDAwMCBuIAowMDAwMDAwNDAyIDAwMDAwIG4gCjAwMDAwMDA0NzAgMDAwMDAg"
+    "biAKMDAwMDAwMDczMSAwMDAwMCBuIAowMDAwMDAwNzkwIDAwMDAwIG4gCnRyYWlsZXIKPDwKL0lE"
+    "IApbPDFjMTc4MTk4ZmJkZmE1MWIyNTk5NWQ4OWQ0MTAyMDQzPjwxYzE3ODE5OGZiZGZhNTFiMjU5"
+    "OTVkODlkNDEwMjA0Mz5dCiUgUmVwb3J0TGFiIGdlbmVyYXRlZCBQREYgZG9jdW1lbnQgLS0gZGln"
+    "ZXN0IChvcGVuc291cmNlKQoKL0luZm8gNSAwIFIKL1Jvb3QgNCAwIFIKL1NpemUgOAo+PgpzdGFy"
+    "dHhyZWYKMTAxNAolJUVPRgo="
+)
 
 
 def compose_dependencies(retriever=None, extractor=None, classifier=None):
     return (
-        retriever if retriever is not None else MockRetriever(),
-        extractor if extractor is not None else MockExtractor(),
-        classifier if classifier is not None else StubClassifier(),
+        retriever
+        if retriever is not None
+        else FixtureDocumentRetriever(
+            fixtures={"document.pdf": b64decode(_DEFAULT_DOCUMENT_PDF)}
+        ),
+        extractor if extractor is not None else PypdfTextExtractor(),
+        classifier if classifier is not None else RulesDocumentClassifier(),
     )
 
 
