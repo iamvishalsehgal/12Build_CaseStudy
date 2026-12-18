@@ -20,6 +20,14 @@ Synthetic fixtures will be used initially because no representative internal dat
 
 The architecture keeps document retrieval, extraction, and classification replaceable. This allows a lightweight learned classifier to be compared with the rule baseline only when representative data and error analysis justify additional complexity.
 
+Provide a local development runner for an assignment-shaped JSON request and a local PDF. This is a local demo utility and does not change the Lambda request contract or add network retrieval. `scripts/classify_local_pdf.py` remains the direct-PDF-path runner; `scripts/classify_request.py` is the JSON-contract runner.
+
+The request uses the assignment shape with a supported mock URL, for example `mock://fixtures/quotation.pdf`. The local runner parses the JSON, reads the PDF supplied through `--pdf`, registers the bytes under the filename in that mock URL, and passes the original event to `classify_document` with the existing extractor and rules classifier. Use it as follows:
+
+```sh
+PYTHONPATH=src .venv/bin/python scripts/classify_request.py "$HOME/Downloads/example_request.json" --pdf "$HOME/Downloads/quotation.pdf"
+```
+
 ## User Stories
 
 1. As an integration engineer, I want to submit a document URL with metadata, so that another 12Build service can receive a classification.
@@ -32,12 +40,12 @@ The architecture keeps document retrieval, extraction, and classification replac
 8. As an integration engineer, I want **Confidence** documented consistently for classified and ambiguous outcomes, so that I do not interpret it as an unsupported calibrated probability.
 9. As an integration engineer, I want **Confidence** to be a 0.0–1.0 strongest-candidate score and null when the selected method cannot produce a meaningful score, so that the API never fabricates a value.
 10. As a maintainer, I want a pure Python public handler usable locally and from a Lambda entry point, so that one implementation supports local validation and deployment.
-11. As a maintainer, I want document retrieval behind an interface, so that live HTTP, fixture, and mock sources can be changed independently.
+11. As a maintainer, I want document retrieval behind a replaceable interface, so that fixture-backed retrieval can be replaced independently if future requirements justify another source.
 12. As a maintainer, I want mock retrieval as the default test source, so that tests are deterministic and require no external service.
-13. As a maintainer, I want an HTTP retrieval adapter, so that a real document URL can be retrieved without coupling retrieval to classification.
-14. As a maintainer, I want HTTP and HTTPS URL validation, blocking of private, link-local, loopback, reserved, and otherwise internal destinations, and validation of every redirect destination before following it, so that document retrieval is resistant to SSRF.
-15. As a maintainer, I want retrieval requests to use timeouts and a maximum download size, so that hung or oversized responses fail safely.
-16. As a maintainer, I want retrieval failures reported as explicit, machine-readable **Processing Error** results that preserve `request_id`, so that callers can handle failures reliably.
+13. As a developer, I want a local command to accept an assignment-shaped JSON request and a PDF path through `--pdf`, so that I can run the public contract without a remote document store.
+14. As a developer, I want the local runner to register the supplied PDF bytes under the filename in a `mock://fixtures/...` URL, so that the existing fixture retriever resolves the request to those bytes.
+15. As a developer, I want the runner to pass the original parsed JSON event to `classify_document` with the existing extractor and rules classifier, so that local execution uses the same service logic and preserves request ID and metadata.
+16. As a developer, I want malformed JSON, missing arguments, invalid/unreadable PDF paths, corrupt PDFs, and unsupported HTTP/HTTPS URLs to produce clear errors, while service processing errors retain their existing machine-readable codes and request ID, so that local failures are visible without changing the service contract.
 17. As a maintainer, I want text extraction behind an interface, so that extractors can be changed or compared independently.
 18. As a maintainer, I want a lightweight local PDF text extractor in the first implementation, so that extraction requires no paid API.
 19. As a maintainer, I want valid, sparse, empty, and corrupted PDF extraction outcomes tested separately, so that extraction quality is visible without contaminating classification data.
@@ -59,7 +67,7 @@ The architecture keeps document retrieval, extraction, and classification replac
 35. As a maintainer, I want synthetic PDFs generated deterministically, so that test runs are repeatable.
 36. As a maintainer, I want fixture coverage for all six API categories, positive **Other** examples, and ambiguous examples, so that all public category outcomes are exercised.
 37. As a maintainer, I want classification fixtures separated from extraction and retrieval fixtures, so that processing failures are never mislabeled as classification categories.
-38. As a maintainer, I want retrieval fixtures covering existing documents, missing documents, invalid URLs, SSRF destinations, redirects, timeouts, and oversized downloads.
+38. As a maintainer, I want local-runner tests covering JSON parsing, required arguments, PDF path failures, corrupt PDFs, and unsupported HTTP/HTTPS URLs, so that the demo utility preserves the public handler boundary.
 39. As a maintainer, I want extraction fixtures covering valid text, sparse text, empty text, and corrupted PDFs.
 40. As a maintainer, I want actual measured results in the evaluation report, so that the walkthrough contains no invented scores.
 41. As a maintainer, I want synthetic-data limitations stated prominently, so that fixture performance is not presented as production reliability.
@@ -71,8 +79,9 @@ The architecture keeps document retrieval, extraction, and classification replac
 - Start with transparent rules using extracted text as primary evidence and filename or metadata as supporting evidence.
 - Keep retrieval, extraction, and classification behind replaceable interfaces.
 - Keep one pure Python public handler usable both locally and from a Lambda entry point.
-- Use mock retrieval for deterministic tests and a separate HTTP retrieval adapter for live document retrieval.
-- Retrieve only validated HTTP or HTTPS URLs. Block private, loopback, link-local, reserved, and otherwise internal destination classes. Revalidate every redirect destination and preserve timeout and maximum-download-size controls.
+- Use fixture-backed retrieval for deterministic tests and local demonstrations. A future retrieval source may be added behind the existing interface if the product scope changes.
+- Keep `scripts/classify_local_pdf.py` as the direct local-PDF runner and `scripts/classify_request.py` as the runner for an assignment-shaped JSON request plus a `--pdf` path. The JSON runner derives the fixture key from the mock URL, registers the supplied bytes with `FixtureDocumentRetriever`, and passes the original event to the public handler.
+- Do not fetch HTTP or HTTPS URLs from the local runner. Unsupported schemes must be rejected by the existing fixture retriever as a structured processing error.
 - Return `request_id`, `status`, `category`, `confidence`, and structured processing error fields when applicable.
 - `status` is `classified` or `ambiguous`. Ambiguous is an outcome status, not a seventh **Document Category**.
 - Use **Other** only for positive evidence that a **Document** falls outside the five named categories. Use ambiguous for insufficient or conflicting evidence.
@@ -91,11 +100,13 @@ The architecture keeps document retrieval, extraction, and classification replac
 
 ## Testing Decisions
 
-The highest-level external seam is the public classification handler. Tests at this seam inject mock retrieval and extraction and assert request correlation, classification or ambiguous status, category, confidence, structured processing errors, and SSRF-policy outcomes where retrieval behavior is caller-visible.
+The highest-level external seam is the public classification handler. Tests at this seam inject fixture retrieval and extraction and assert request correlation, classification or ambiguous status, category, confidence, and structured processing errors.
 
 The second seam is the classifier-comparison seam. It compares approaches against held-out synthetic fixtures and measures classification quality, ambiguity rate, coverage, and errors without asserting private implementation details. Threshold selection uses validation fixtures only; final-test fixtures are used once for final reporting.
 
-The third seam group consists of narrow adapter tests for retrieval and extraction. Retrieval tests cover existing documents, missing documents, invalid URLs, SSRF destinations, redirect destinations, timeouts, and oversized downloads. Extraction tests cover valid text, sparse text, empty text, and corrupted PDFs.
+The third seam group consists of narrow adapter tests for retrieval and extraction. Retrieval tests cover known fixtures, missing documents, malformed mock URLs, and traversal-like paths. Extraction tests cover valid text, sparse text, empty text, and corrupted PDFs.
+
+The local JSON-request runner is tested as a CLI boundary and through the actual public handler. Tests cover request and metadata preservation, fixture-key mapping, malformed JSON, missing arguments, invalid paths, corrupt PDFs, and unsupported HTTP/HTTPS URLs. The runner must not duplicate validation, extraction, or classification logic.
 
 Classification fixtures cover all six API category identifiers, positive **Other** examples, and ambiguous examples. Extraction or retrieval failures must not be relabeled as classification categories. Fixture splits avoid template, project, and document-family leakage.
 
@@ -106,6 +117,7 @@ The evaluation report reports actual results only and labels synthetic-fixture p
 ## Out of Scope
 
 - AWS deployment or paid API dependencies; deployment does not require an AWS account or paid API.
+- Live HTTP or HTTPS retrieval, SSRF protection, redirect validation, DNS rebinding protection, network timeouts, and download-size limits. These may be considered later behind the replaceable retrieval interface.
 - OCR for scanned or image-only PDFs.
 - Multi-label classification or assignment of more than one primary category.
 - Treating ambiguous as a seventh category.
@@ -115,3 +127,5 @@ The evaluation report reports actual results only and labels synthetic-fixture p
 ## Further Notes
 
 The repository hand-in should include the implementation, deterministic evaluation fixtures, reproducible evaluation commands, and a walkthrough covering design choices, measured results, failures, ambiguity semantics, and limitations.
+
+Live HTTP retrieval and SSRF protection are future extensions behind the existing replaceable retrieval interface; they are not requirements for the fixture-backed local JSON runner.

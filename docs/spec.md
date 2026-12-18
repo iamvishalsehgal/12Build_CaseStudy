@@ -18,6 +18,31 @@ Synthetic fixtures will be used initially because no representative internal dat
 
 The architecture keeps document retrieval, extraction, and classification replaceable. This allows a lightweight learned classifier to be compared with the rule baseline only when representative data and error analysis justify additional complexity.
 
+Provide a local development runner for a JSON request and a local PDF. Keep this utility separate from the Lambda handler contract and from the direct-PDF-path runner, `scripts/classify_local_pdf.py`. The JSON-request runner is `scripts/classify_request.py`; it does not add live HTTP/HTTPS retrieval.
+
+The JSON request uses the assignment contract and a supported fixture URL:
+
+```json
+{
+  "request_id": "b7e4d2a0-1c3f-4e9b-8f62-5a0d9c7e1b34",
+  "document_url": "mock://fixtures/quotation.pdf",
+  "metadata": {
+    "document_id": "9f1c2e7a",
+    "tenant_id": "contractor-1042",
+    "file_name": "Offerte_kozijnen_fase2.pdf",
+    "mime_type": "application/pdf"
+  }
+}
+```
+
+Run it with the JSON file followed by the local PDF:
+
+```sh
+PYTHONPATH=src .venv/bin/python scripts/classify_request.py "$HOME/Downloads/example_request.json" --pdf "$HOME/Downloads/quotation.pdf"
+```
+
+The runner parses the JSON, reads the PDF bytes, registers those bytes in `FixtureDocumentRetriever` using the filename from the mock URL, and passes the original event to `classify_document` with `PypdfTextExtractor` and `RulesDocumentClassifier`. The handler remains responsible for service-level request validation and classification.
+
 ## User Stories
 
 1. As an integration engineer, I want to submit a document URL with metadata, so that another 12Build service can receive a classification.
@@ -62,6 +87,7 @@ The architecture keeps document retrieval, extraction, and classification replac
 40. As a maintainer, I want synthetic-data limitations stated prominently, so that fixture performance is not presented as production reliability.
 41. As a maintainer, I want the walkthrough to explain what worked, what failed, and what was learned, so that error analysis is part of the hand-in.
 42. As a maintainer, I want a request for anonymized representative examples included for follow-up, so that Lodewijk can support stronger validation if examples can be shared safely.
+43. As a developer, I want to run the public classification handler locally using an assignment-shaped JSON request and a PDF supplied with `--pdf`, so that I can demonstrate the real request contract without a document-store service.
 
 ## Implementation Decisions
 
@@ -88,6 +114,10 @@ The architecture keeps document retrieval, extraction, and classification replac
 - Use deterministic, small synthetic fixtures, with separate training, validation, and final-test sets.
 - Ask Lodewijk for anonymized representative examples, but proceed with synthetic fixtures without waiting.
 - Use the existing ADR for ambiguous status versus document category as the governing API decision.
+- Keep `scripts/classify_local_pdf.py` as the direct local-PDF runner and add `scripts/classify_request.py` as a separate JSON-contract runner.
+- The JSON-contract runner accepts a request JSON path and a local PDF path via `--pdf`. It reads and parses the JSON, reads the PDF bytes, derives the fixture key from the mock URL, and registers those bytes in `FixtureDocumentRetriever`.
+- Pass the original parsed JSON event to `classify_document`, injecting the fixture retriever, `PypdfTextExtractor`, and `RulesDocumentClassifier`. Do not duplicate handler validation, PDF extraction, or classification logic, and do not rewrite the public request contract.
+- Malformed JSON, missing CLI arguments, invalid/unreadable local PDF paths, corrupt PDFs, and unsupported URL schemes must be reported clearly. The fixture retriever remains the only retrieval implementation used by this local runner; HTTP/HTTPS URLs are not fetched.
 
 ## Testing Decisions
 
@@ -96,6 +126,8 @@ The highest-level external seam is the public classification handler. Tests at t
 The second seam is the classifier-comparison seam. It compares approaches against held-out synthetic fixtures and measures classification quality, ambiguity rate, coverage, and errors without asserting private implementation details. Threshold selection uses validation fixtures only; final-test fixtures are used once for final reporting.
 
 The third seam group consists of narrow adapter tests for retrieval and extraction. Fixture retrieval tests cover known fixture lookup, missing documents, malformed mock URLs, and path-traversal attempts. Extraction tests cover valid text, sparse text, empty text, and corrupted PDFs.
+
+The local JSON-request runner is tested as a CLI boundary and through the actual public handler. Tests cover assignment-shaped request preservation, mapping the mock URL filename to the supplied PDF bytes, malformed JSON and missing arguments, invalid local paths, corrupt PDFs, and unsupported HTTP/HTTPS URLs. These tests must not invoke fixture generation or the locked final evaluation.
 
 Classification fixtures cover all six API category identifiers, positive **Other** examples, and ambiguous examples. Extraction or retrieval failures must not be relabeled as classification categories. Fixture splits avoid template, project, and document-family leakage.
 
