@@ -20,6 +20,8 @@ The architecture keeps document retrieval, extraction, and classification replac
 
 Provide a local development runner for a JSON request and a local PDF. Keep this utility separate from the Lambda handler contract and from the direct-PDF-path runner, `scripts/classify_local_pdf.py`. The JSON-request runner is `scripts/classify_request.py`; it does not add live HTTP/HTTPS retrieval.
 
+The service entry point and local JSON runner will accept either one assignment-shaped request object or a top-level array of requests. A single object keeps the existing response shape. A non-empty array of at most 10 requests returns one standard result per item, in input order; an item-level error does not stop later items. Empty and oversized arrays fail before processing. Batch processing is sequential and delegates each item to the existing single-document handler.
+
 The JSON request uses the assignment contract and a supported fixture URL:
 
 ```json
@@ -29,7 +31,7 @@ The JSON request uses the assignment contract and a supported fixture URL:
   "metadata": {
     "document_id": "9f1c2e7a",
     "tenant_id": "contractor-1042",
-    "file_name": "Offerte_kozijnen_fase2.pdf",
+    "file_name": "quotation.pdf",
     "mime_type": "application/pdf"
   }
 }
@@ -42,6 +44,14 @@ PYTHONPATH=src .venv/bin/python scripts/classify_request.py "$HOME/Downloads/exa
 ```
 
 The runner parses the JSON, reads the PDF bytes, registers those bytes in `FixtureDocumentRetriever` using the filename from the mock URL, and passes the original event to `classify_document` with `PypdfTextExtractor` and `RulesDocumentClassifier`. The handler remains responsible for service-level request validation and classification.
+
+For batch JSON, the local runner will accept `--pdf-dir` and resolve each mock URL to a file in that directory using its decoded fixture filename. In local mode, a supplied string `metadata.file_name` must exactly match that URL-derived filename; missing or null `file_name` is allowed. The directory adapter must reject path escapes and symlinks. This local file mapping does not change the Lambda request contract, and HTTP/HTTPS URLs remain unsupported.
+
+For a JSON array, the planned command is:
+
+```sh
+PYTHONPATH=src .venv/bin/python scripts/classify_request.py "$HOME/Downloads/requests.json" --pdf-dir "$HOME/Downloads/pdfs"
+```
 
 ## User Stories
 
@@ -88,6 +98,15 @@ The runner parses the JSON, reads the PDF bytes, registers those bytes in `Fixtu
 41. As a maintainer, I want the walkthrough to explain what worked, what failed, and what was learned, so that error analysis is part of the hand-in.
 42. As a maintainer, I want a request for anonymized representative examples included for follow-up, so that Lodewijk can support stronger validation if examples can be shared safely.
 43. As a developer, I want to run the public classification handler locally using an assignment-shaped JSON request and a PDF supplied with `--pdf`, so that I can demonstrate the real request contract without a document-store service.
+44. As an integration engineer, I want to submit a bounded array of classification requests, so that I can process a small batch without changing the single-document contract.
+45. As an integration engineer, I want one result for every batch position in the same order, so that I can correlate results with submitted requests even when some items fail.
+46. As an integration engineer, I want item-level failures represented in their own result while later items continue, so that one bad document does not discard the rest.
+47. As a maintainer, I want batch processing to reuse the existing single-document handler and injected dependencies, so that validation, retrieval, extraction, and classification logic is not duplicated.
+48. As a maintainer, I want empty and oversized batches rejected before any item is processed, so that request-size limits are deterministic and inexpensive.
+49. As a developer, I want local batch execution to map each mock URL to a file under a supplied PDF directory, so that I can demonstrate the same JSON contract with multiple local PDFs.
+50. As a developer, I want local metadata filenames checked against the URL-derived fixture filename, so that a mismatch cannot silently classify a different local file than it names.
+51. As a maintainer, I want duplicate request IDs handled deterministically within a batch, so that callers do not receive ambiguous correlation identifiers.
+52. As a Lambda operator, I want the router to avoid starting an item when the remaining invocation budget is insufficient, so that it can return structured outcomes for work it did not start.
 
 ## Implementation Decisions
 
@@ -118,6 +137,18 @@ The runner parses the JSON, reads the PDF bytes, registers those bytes in `Fixtu
 - The JSON-contract runner accepts a request JSON path and a local PDF path via `--pdf`. It reads and parses the JSON, reads the PDF bytes, derives the fixture key from the mock URL, and registers those bytes in `FixtureDocumentRetriever`.
 - Pass the original parsed JSON event to `classify_document`, injecting the fixture retriever, `PypdfTextExtractor`, and `RulesDocumentClassifier`. Do not duplicate handler validation, PDF extraction, or classification logic, and do not rewrite the public request contract.
 - Malformed JSON, missing CLI arguments, invalid/unreadable local PDF paths, corrupt PDFs, and unsupported URL schemes must be reported clearly. The fixture retriever remains the only retrieval implementation used by this local runner; HTTP/HTTPS URLs are not fetched.
+- Accept either a single request object or a top-level array at the service router. Keep `classify_document` as the single-document operation. A single object preserves its existing response; arrays return an array, including for one-item arrays.
+- Process arrays sequentially, with a maximum of 10 positions. Count malformed entries toward the limit, reject empty and oversized arrays before processing, preserve result order, and continue after item-level errors.
+- Return exactly one existing handler result per array position; do not add item indexes, filter errors, or append an aggregate summary.
+- Reuse one injected retriever, extractor, and classifier dependency set per batch; do not cache repeated URLs or introduce cross-invocation idempotency. Preserve each original request ID and metadata when passing the item to the single-document handler.
+- Treat `document_url` as the retrieval key. Metadata is passed through unchanged and is not an authorization credential or a retrieval override. HTTP/HTTPS remains unsupported.
+- In local CLI mode, support `--pdf` for a single request and `--pdf-dir` for an array. Resolve local files only from the URL-derived fixture filename; if `metadata.file_name` is a string, require an exact, case-sensitive match. Absent or null metadata filenames are allowed. A mismatch returns `FIXTURE_FILENAME_MISMATCH`.
+- Confine directory-backed local retrieval to the selected directory and reject symlinks and path escapes. Map missing files, unreadable files, and corrupt PDFs to `DOCUMENT_NOT_FOUND`, `FILE_UNREADABLE`, and `PDF_UNREADABLE`, respectively.
+- Reject a duplicate non-empty request ID at each later occurrence with `DUPLICATE_REQUEST_ID`. The first valid non-empty ID reserves it even if processing that item later fails. Request IDs correlate only within one batch; there is no cross-invocation idempotency.
+- For a non-empty array of at most 10 items, return exactly one standard result per input position in order. Item errors do not stop subsequent processing. Empty arrays return `EMPTY_BATCH`; arrays over the limit return `BATCH_TOO_LARGE` with `max_items` and `actual_items`, before any item is processed. Batch-level errors have no document `request_id`. Non-array, non-object top-level values retain the existing `INVALID_REQUEST` behavior.
+- In Lambda, check the remaining invocation time before starting each item and return `BATCH_TIME_BUDGET_EXCEEDED` for items not started when the configured reserve cannot be maintained, preserving a valid item request ID for correlation. This is best-effort: a hard timeout during an in-flight item can still lose the whole synchronous response.
+- Do not choose byte or page limits from the current synthetic fixtures. Measure anonymized representative documents and runtime/memory before setting numeric production limits. Keep the feature internal/demo-only until retrieval security, authorization, measured resource limits, and observability are addressed.
+- Keep orchestration free of logging side effects. Any later production telemetry must redact document text, full URLs, and raw metadata.
 
 ## Testing Decisions
 
@@ -128,6 +159,8 @@ The second seam is the classifier-comparison seam. It compares approaches agains
 The third seam group consists of narrow adapter tests for retrieval and extraction. Fixture retrieval tests cover known fixture lookup, missing documents, malformed mock URLs, and path-traversal attempts. Extraction tests cover valid text, sparse text, empty text, and corrupted PDFs.
 
 The local JSON-request runner is tested as a CLI boundary and through the actual public handler. Tests cover assignment-shaped request preservation, mapping the mock URL filename to the supplied PDF bytes, malformed JSON and missing arguments, invalid local paths, corrupt PDFs, and unsupported HTTP/HTTPS URLs. These tests must not invoke fixture generation or the locked final evaluation.
+
+The batch router is tested through its public service boundary with injected dependencies. Cover single-object compatibility, one-item and multi-item arrays, exact ordering and cardinality, continuation after item errors, metadata and request-ID preservation, duplicate IDs, empty and oversized batches before retrieval, malformed positions counting toward the limit, top-level invalid input, and deadline exhaustion before an item starts. Test the local `--pdf-dir` adapter for URL-to-file mapping, filename mismatch, missing/unreadable/corrupt files, and directory confinement including symlinks. Verify no HTTP request is made.
 
 Classification fixtures cover all six API category identifiers, positive **Other** examples, and ambiguous examples. Extraction or retrieval failures must not be relabeled as classification categories. Fixture splits avoid template, project, and document-family leakage.
 
@@ -144,6 +177,9 @@ The evaluation report reports actual results only and labels synthetic-fixture p
 - Treating ambiguous as a seventh category.
 - Production reliability claims based only on synthetic fixtures.
 - Cloud storage, authentication, tenant authorization, or persistent document indexing.
+- Concurrent batch processing, retries, cross-invocation idempotency, and caching repeated URLs.
+- Asynchronous job submission and polling. Consider a separate asynchronous API if measured item work cannot safely fit within the synchronous invocation budget.
+- Selecting production byte/page limits or claiming production readiness without representative documents and resource measurements.
 
 ## Further Notes
 
