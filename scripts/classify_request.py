@@ -7,9 +7,11 @@ from pathlib import Path
 from document_classifier.classification import RulesDocumentClassifier
 from document_classifier.errors import ProcessingError
 from document_classifier.extraction import PypdfTextExtractor
-from document_classifier.handler import classify_document
+from document_classifier.handler import classify_document, lambda_handler
 from document_classifier.retrieval import (
     FixtureDocumentRetriever,
+    MetadataFilenameCheckingRetriever,
+    PdfDirectoryRetriever,
     fixture_name_from_url,
 )
 
@@ -31,6 +33,19 @@ def _fixtures_for_request(event, content):
     except ProcessingError:
         return {}
     return {name: content}
+
+
+def _metadata_file_name(event):
+    if not isinstance(event, dict):
+        return None
+    metadata = event.get("metadata")
+    if not isinstance(metadata, dict):
+        return None
+    return metadata.get("file_name")
+
+
+def _retriever_for_request(event, retriever):
+    return MetadataFilenameCheckingRetriever(retriever, _metadata_file_name(event))
 
 
 def _read_pdf(pdf_path, request_id):
@@ -75,14 +90,19 @@ def _read_pdf(pdf_path, request_id):
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description=(
-            "Classify a JSON request using a local PDF registered in the "
-            "fixture-backed retriever."
+            "Local development/demo runner for assignment-shaped JSON requests. "
+            "Use --pdf for one request or --pdf-dir for a request array; only "
+            "fixture-backed mock URLs are supported."
         )
     )
     parser.add_argument(
         "request_json", help="Path to the assignment-shaped JSON request"
     )
-    parser.add_argument("--pdf", required=True, help="Absolute path to the local PDF")
+    pdf_source = parser.add_mutually_exclusive_group(required=True)
+    pdf_source.add_argument("--pdf", help="Absolute path to one local PDF")
+    pdf_source.add_argument(
+        "--pdf-dir", help="Absolute directory containing local PDFs for a batch"
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -112,15 +132,57 @@ def main(argv=None):
         )
 
     request_id = event.get("request_id") if isinstance(event, dict) else None
+    if isinstance(event, list):
+        if args.pdf is not None:
+            return _print_result(
+                _error_result(
+                    None,
+                    "INVALID_CLI_ARGUMENT",
+                    "Use --pdf-dir with a JSON array of requests.",
+                )
+            )
+        try:
+            retriever = PdfDirectoryRetriever(args.pdf_dir)
+        except ProcessingError as error:
+            return _print_result(
+                _error_result(
+                    None,
+                    error.code,
+                    "The local PDF directory cannot be used.",
+                )
+            )
+
+        result = lambda_handler(
+            event,
+            retriever=retriever,
+            extractor=PypdfTextExtractor(),
+            classifier=RulesDocumentClassifier(),
+            retriever_for_request=_retriever_for_request,
+        )
+        return _print_result(result)
+
+    if not isinstance(event, dict):
+        return _print_result(classify_document(event))
+
+    if args.pdf_dir is not None:
+        return _print_result(
+            _error_result(
+                request_id,
+                "INVALID_CLI_ARGUMENT",
+                "Use --pdf with a single JSON request object.",
+            )
+        )
+
     content, error = _read_pdf(args.pdf, request_id)
     if error is not None:
         return _print_result(error)
 
+    retriever = FixtureDocumentRetriever(
+        fixtures=_fixtures_for_request(event, content)
+    )
     result = classify_document(
         event,
-        retriever=FixtureDocumentRetriever(
-            fixtures=_fixtures_for_request(event, content)
-        ),
+        retriever=_retriever_for_request(event, retriever),
         extractor=PypdfTextExtractor(),
         classifier=RulesDocumentClassifier(),
     )
@@ -129,6 +191,8 @@ def main(argv=None):
 
 def _print_result(result):
     print(json.dumps(result, indent=2, sort_keys=True))
+    if isinstance(result, list):
+        return 1 if any("error" in item for item in result) else 0
     return 1 if "error" in result else 0
 
 

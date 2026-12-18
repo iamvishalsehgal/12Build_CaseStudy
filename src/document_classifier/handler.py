@@ -179,7 +179,14 @@ def classify_document(event, retriever=None, extractor=None, classifier=None):
         return _processing_error(request_id, "INTERNAL_PROCESSING_ERROR")
 
 
-def lambda_handler(event, context=None, retriever=None, extractor=None, classifier=None):
+def lambda_handler(
+    event,
+    context=None,
+    retriever=None,
+    extractor=None,
+    classifier=None,
+    retriever_for_request=None,
+):
     if isinstance(event, list):
         if not event:
             return _batch_error("EMPTY_BATCH")
@@ -226,16 +233,23 @@ def lambda_handler(event, context=None, retriever=None, extractor=None, classifi
                 results.append(_processing_error(request_id, "DUPLICATE_REQUEST_ID"))
                 continue
 
+            item_retriever = (
+                retriever_for_request(item, retriever)
+                if retriever_for_request is not None
+                else retriever
+            )
             results.append(
                 classify_document(
                     item,
-                    retriever=retriever,
+                    retriever=item_retriever,
                     extractor=extractor,
                     classifier=classifier,
                 )
             )
         return results
 
+    if retriever_for_request is not None:
+        retriever = retriever_for_request(event, retriever)
     return classify_document(
         event,
         retriever=retriever,

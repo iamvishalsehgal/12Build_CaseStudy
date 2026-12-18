@@ -12,6 +12,325 @@ from scripts.classify_request import main
 
 
 class ClassifyRequestIntegrationTest(unittest.TestCase):
+    def test_json_batch_resolves_each_url_from_pdf_directory(self):
+        requests = [
+            {
+                "request_id": "request-quotation",
+                "document_url": "mock://fixtures/quotation.pdf",
+                "metadata": {
+                    "mime_type": "application/pdf",
+                },
+            },
+            {
+                "request_id": "request-contract",
+                "document_url": "mock://fixtures/contract.pdf",
+                "metadata": {
+                    "file_name": "contract.pdf",
+                    "mime_type": "application/pdf",
+                },
+            },
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request_path = root / "requests.json"
+            pdf_directory = root / "pdfs"
+            pdf_directory.mkdir()
+            request_path.write_text(json.dumps(requests), encoding="utf-8")
+            _write_pdf(pdf_directory / "quotation.pdf", "Quotation total 1200 EUR")
+            _write_pdf(pdf_directory / "contract.pdf", "Contract agreement terms")
+            output = io.StringIO()
+
+            with contextlib.redirect_stdout(output):
+                exit_code = main([str(request_path), "--pdf-dir", str(pdf_directory)])
+
+        results = json.loads(output.getvalue())
+
+        self.assertEqual(0, exit_code)
+        self.assertEqual(
+            ["request-quotation", "request-contract"],
+            [result["request_id"] for result in results],
+        )
+        self.assertEqual(["quote", "contract"], [result["category"] for result in results])
+
+    def test_batch_keeps_order_and_continues_after_missing_and_duplicate_items(self):
+        requests = [
+            {
+                "request_id": "shared-id",
+                "document_url": "mock://fixtures/quotation.pdf",
+                "metadata": {"file_name": "quotation.pdf"},
+            },
+            {
+                "request_id": "request-missing",
+                "document_url": "mock://fixtures/missing.pdf",
+                "metadata": {"file_name": "missing.pdf"},
+            },
+            {
+                "request_id": "shared-id",
+                "document_url": "mock://fixtures/contract.pdf",
+                "metadata": {"file_name": "contract.pdf"},
+            },
+            {
+                "request_id": "request-contract",
+                "document_url": "mock://fixtures/contract.pdf",
+                "metadata": {"file_name": "contract.pdf"},
+            },
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request_path = root / "requests.json"
+            pdf_directory = root / "pdfs"
+            pdf_directory.mkdir()
+            request_path.write_text(json.dumps(requests), encoding="utf-8")
+            _write_pdf(pdf_directory / "quotation.pdf", "Quotation total 1200 EUR")
+            _write_pdf(pdf_directory / "contract.pdf", "Contract agreement terms")
+            output = io.StringIO()
+
+            with contextlib.redirect_stdout(output):
+                exit_code = main([str(request_path), "--pdf-dir", str(pdf_directory)])
+
+        results = json.loads(output.getvalue())
+
+        self.assertEqual(1, exit_code)
+        self.assertEqual(
+            ["shared-id", "request-missing", "shared-id", "request-contract"],
+            [result["request_id"] for result in results],
+        )
+        self.assertEqual("quote", results[0]["category"])
+        self.assertEqual("DOCUMENT_NOT_FOUND", results[1]["error"]["code"])
+        self.assertEqual("DUPLICATE_REQUEST_ID", results[2]["error"]["code"])
+        self.assertEqual("contract", results[3]["category"])
+
+    def test_filename_mismatch_is_rejected_for_single_and_batch_requests(self):
+        single_request = {
+            "request_id": "request-single-mismatch",
+            "document_url": "mock://fixtures/quotation.pdf",
+            "metadata": {"file_name": "Quotation.pdf"},
+        }
+        batch_request = {
+            "request_id": "request-batch-mismatch",
+            "document_url": "mock://fixtures/quotation.pdf",
+            "metadata": {"file_name": "Quotation.pdf"},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            single_json = root / "single.json"
+            single_pdf = root / "quotation.pdf"
+            single_json.write_text(json.dumps(single_request), encoding="utf-8")
+            _write_pdf(single_pdf, "Quotation total 1200 EUR")
+            single_output = io.StringIO()
+            with contextlib.redirect_stdout(single_output):
+                single_exit_code = main([str(single_json), "--pdf", str(single_pdf)])
+
+            batch_json = root / "batch.json"
+            pdf_directory = root / "pdfs"
+            pdf_directory.mkdir()
+            batch_json.write_text(json.dumps([batch_request]), encoding="utf-8")
+            _write_pdf(pdf_directory / "quotation.pdf", "Quotation total 1200 EUR")
+            batch_output = io.StringIO()
+            with contextlib.redirect_stdout(batch_output):
+                batch_exit_code = main([str(batch_json), "--pdf-dir", str(pdf_directory)])
+
+        single_result = json.loads(single_output.getvalue())
+        batch_result = json.loads(batch_output.getvalue())[0]
+        self.assertEqual(1, single_exit_code)
+        self.assertEqual(1, batch_exit_code)
+        self.assertEqual(
+            "FIXTURE_FILENAME_MISMATCH", single_result["error"]["code"]
+        )
+        self.assertEqual("FIXTURE_FILENAME_MISMATCH", batch_result["error"]["code"])
+
+    def test_directory_retrieval_rejects_symlinked_pdfs(self):
+        request = {
+            "request_id": "request-symlink",
+            "document_url": "mock://fixtures/linked.pdf",
+            "metadata": {"file_name": "linked.pdf"},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request_path = root / "request.json"
+            pdf_directory = root / "pdfs"
+            pdf_directory.mkdir()
+            outside_pdf = root / "outside.pdf"
+            _write_pdf(outside_pdf, "Quotation")
+            (pdf_directory / "linked.pdf").symlink_to(outside_pdf)
+            request_path.write_text(json.dumps([request]), encoding="utf-8")
+            output = io.StringIO()
+
+            with contextlib.redirect_stdout(output):
+                exit_code = main([str(request_path), "--pdf-dir", str(pdf_directory)])
+
+        result = json.loads(output.getvalue())[0]
+        self.assertEqual(1, exit_code)
+        self.assertEqual("INVALID_DOCUMENT_URL", result["error"]["code"])
+
+    def test_pdf_directory_must_be_absolute_existing_and_not_a_symlink(self):
+        request = [
+            {
+                "request_id": "request-directory-path",
+                "document_url": "mock://fixtures/quotation.pdf",
+            }
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request_path = root / "request.json"
+            request_path.write_text(json.dumps(request), encoding="utf-8")
+            pdf_directory = root / "pdfs"
+            pdf_directory.mkdir()
+            symlink_directory = root / "pdfs-link"
+            symlink_directory.symlink_to(pdf_directory)
+            cases = (
+                ("relative-pdfs", "INVALID_FILE_PATH"),
+                (str(root / "missing"), "FILE_NOT_FOUND"),
+                (str(request_path), "INVALID_FILE_PATH"),
+                (str(symlink_directory), "INVALID_FILE_PATH"),
+            )
+
+            for path, error_code in cases:
+                with self.subTest(path=path):
+                    output = io.StringIO()
+                    with contextlib.redirect_stdout(output):
+                        exit_code = main([str(request_path), "--pdf-dir", path])
+
+                    result = json.loads(output.getvalue())
+                    self.assertEqual(1, exit_code)
+                    self.assertIsNone(result["request_id"])
+                    self.assertEqual(error_code, result["error"]["code"])
+
+    def test_directory_retrieval_reports_unreadable_pdf_and_continues(self):
+        requests = [
+            {
+                "request_id": "request-unreadable",
+                "document_url": "mock://fixtures/quotation.pdf",
+                "metadata": {"file_name": "quotation.pdf"},
+            },
+            {
+                "request_id": "request-after-unreadable",
+                "document_url": "mock://fixtures/contract.pdf",
+                "metadata": {"file_name": "contract.pdf"},
+            },
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request_path = root / "requests.json"
+            pdf_directory = root / "pdfs"
+            pdf_directory.mkdir()
+            request_path.write_text(json.dumps(requests), encoding="utf-8")
+            _write_pdf(pdf_directory / "quotation.pdf", "Quotation")
+            _write_pdf(pdf_directory / "contract.pdf", "Contract")
+            output = io.StringIO()
+
+            with patch.object(Path, "read_bytes", side_effect=PermissionError):
+                with contextlib.redirect_stdout(output):
+                    exit_code = main(
+                        [str(request_path), "--pdf-dir", str(pdf_directory)]
+                    )
+
+        results = json.loads(output.getvalue())
+        self.assertEqual(1, exit_code)
+        self.assertEqual("FILE_UNREADABLE", results[0]["error"]["code"])
+        self.assertEqual("FILE_UNREADABLE", results[1]["error"]["code"])
+
+    def test_batch_corrupt_pdf_is_reported_by_handler_and_later_items_run(self):
+        requests = [
+            {
+                "request_id": "request-corrupt",
+                "document_url": "mock://fixtures/corrupt.pdf",
+                "metadata": {"file_name": "corrupt.pdf"},
+            },
+            {
+                "request_id": "request-valid",
+                "document_url": "mock://fixtures/contract.pdf",
+                "metadata": {"file_name": "contract.pdf"},
+            },
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request_path = root / "requests.json"
+            pdf_directory = root / "pdfs"
+            pdf_directory.mkdir()
+            request_path.write_text(json.dumps(requests), encoding="utf-8")
+            (pdf_directory / "corrupt.pdf").write_bytes(b"not a PDF")
+            _write_pdf(pdf_directory / "contract.pdf", "Contract agreement terms")
+            output = io.StringIO()
+
+            with contextlib.redirect_stdout(output):
+                exit_code = main([str(request_path), "--pdf-dir", str(pdf_directory)])
+
+        results = json.loads(output.getvalue())
+        self.assertEqual(1, exit_code)
+        self.assertEqual("PDF_UNREADABLE", results[0]["error"]["code"])
+        self.assertEqual("contract", results[1]["category"])
+
+    def test_http_and_https_urls_are_rejected_in_directory_mode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            pdf_directory = root / "pdfs"
+            pdf_directory.mkdir()
+            _write_pdf(pdf_directory / "document.pdf", "Quotation")
+
+            urls = (
+                ("http", "http://127.0.0.1/document.pdf"),
+                ("https", "https://127.0.0.1/document.pdf"),
+                ("traversal", "mock://fixtures/%252e%252e%252foutside.pdf"),
+            )
+            for name, url in urls:
+                with self.subTest(url=url):
+                    request_path = root / f"{name}.json"
+                    request_path.write_text(
+                        json.dumps(
+                            [
+                                {
+                                    "request_id": f"request-{name}",
+                                    "document_url": url,
+                                }
+                            ]
+                        ),
+                        encoding="utf-8",
+                    )
+                    output = io.StringIO()
+
+                    with contextlib.redirect_stdout(output):
+                        exit_code = main(
+                            [str(request_path), "--pdf-dir", str(pdf_directory)]
+                        )
+
+                    result = json.loads(output.getvalue())[0]
+                    self.assertEqual(1, exit_code)
+                    self.assertEqual(
+                        "INVALID_DOCUMENT_URL", result["error"]["code"]
+                    )
+
+    def test_pdf_source_flag_must_match_request_shape(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            single_json = root / "single.json"
+            batch_json = root / "batch.json"
+            pdf_path = root / "document.pdf"
+            pdf_directory = root / "pdfs"
+            pdf_directory.mkdir()
+            single_json.write_text(
+                json.dumps({"request_id": "request-single"}),
+                encoding="utf-8",
+            )
+            batch_json.write_text("[]", encoding="utf-8")
+            _write_pdf(pdf_path, "Quotation")
+
+            cases = (
+                ([str(single_json), "--pdf-dir", str(pdf_directory)], "request-single"),
+                ([str(batch_json), "--pdf", str(pdf_path)], None),
+            )
+            for arguments, request_id in cases:
+                with self.subTest(arguments=arguments):
+                    output = io.StringIO()
+                    with contextlib.redirect_stdout(output):
+                        exit_code = main(arguments)
+                    result = json.loads(output.getvalue())
+                    self.assertEqual(1, exit_code)
+                    self.assertEqual(request_id, result["request_id"])
+                    self.assertEqual(
+                        "INVALID_CLI_ARGUMENT", result["error"]["code"]
+                    )
+
     def test_json_request_and_pdf_are_classified_by_public_handler(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -21,7 +340,7 @@ class ClassifyRequestIntegrationTest(unittest.TestCase):
                 json.dumps(
                     {
                         "request_id": "request-json-runner",
-                        "document_url": "mock://fixtures/from-request.pdf",
+                        "document_url": "mock://fixtures/quotation.pdf",
                         "metadata": {
                             "document_id": "document-42",
                             "tenant_id": "tenant-12build",
@@ -54,7 +373,7 @@ class ClassifyRequestIntegrationTest(unittest.TestCase):
             "metadata": {
                 "document_id": "document-42",
                 "tenant_id": "tenant-12build",
-                "file_name": "metadata-name.pdf",
+                "file_name": "url-name.pdf",
                 "mime_type": "application/pdf",
                 "note": "preserve this field",
             },
@@ -141,7 +460,7 @@ class ClassifyRequestIntegrationTest(unittest.TestCase):
         self.assertIn("valid JSON", result["error"]["message"])
 
     def test_missing_pdf_argument_is_reported_by_argument_parser(self):
-        cases = (([], "request_json"), (["request.json"], "--pdf"))
+        cases = (([], "request_json"), (["request.json"], "--pdf-dir"))
 
         for arguments, expected_argument in cases:
             with self.subTest(arguments=arguments):
@@ -152,6 +471,14 @@ class ClassifyRequestIntegrationTest(unittest.TestCase):
 
                 self.assertEqual(2, raised.exception.code)
                 self.assertIn(expected_argument, stderr.getvalue())
+
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as raised:
+                main(["request.json", "--pdf", "one.pdf", "--pdf-dir", "pdfs"])
+
+        self.assertEqual(2, raised.exception.code)
+        self.assertIn("not allowed with argument", stderr.getvalue())
 
     def test_relative_missing_and_non_file_pdf_paths_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
