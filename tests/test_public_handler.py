@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from document_classifier.errors import ProcessingError
 from document_classifier.handler import classify_document, lambda_handler
@@ -324,6 +325,143 @@ class PublicHandlerTest(unittest.TestCase):
         self.assertEqual("classified", second_result[0]["status"])
         self.assertEqual(2, len(retriever.urls))
 
+    def test_lambda_batch_marks_unstarted_items_when_time_reserve_is_exhausted(self):
+        requests = [
+            _request("request-started"),
+            _request("request-unstarted-1"),
+            _request("request-unstarted-2"),
+        ]
+        retriever = _TrackingRetriever()
+        context = _RemainingTimeContext([1001, 1000])
+
+        with patch.dict(
+            "os.environ",
+            {"DOCUMENT_CLASSIFICATION_BATCH_TIME_RESERVE_MS": "1000"},
+        ):
+            results = lambda_handler(
+                requests,
+                context,
+                retriever=retriever,
+                extractor=_SuccessExtractor(),
+                classifier=_QuoteClassifier(),
+            )
+
+        self.assertEqual(
+            [
+                {
+                    "request_id": "request-started",
+                    "status": "classified",
+                    "category": "quote",
+                    "confidence": 0.87,
+                },
+                {
+                    "request_id": "request-unstarted-1",
+                    "error": {"code": "BATCH_TIME_BUDGET_EXCEEDED"},
+                },
+                {
+                    "request_id": "request-unstarted-2",
+                    "error": {"code": "BATCH_TIME_BUDGET_EXCEEDED"},
+                },
+            ],
+            results,
+        )
+        self.assertEqual(["mock://fixtures/document.pdf"], retriever.urls)
+        self.assertEqual(2, context.calls)
+
+    def test_lambda_batch_starts_items_while_time_reserve_is_available(self):
+        requests = [_request("request-one"), _request("request-two")]
+        retriever = _TrackingRetriever()
+        context = _RemainingTimeContext([5000, 4000])
+
+        with patch.dict(
+            "os.environ",
+            {"DOCUMENT_CLASSIFICATION_BATCH_TIME_RESERVE_MS": "1000"},
+        ):
+            results = lambda_handler(
+                requests,
+                context,
+                retriever=retriever,
+                extractor=_SuccessExtractor(),
+                classifier=_QuoteClassifier(),
+            )
+
+        self.assertEqual(
+            ["classified", "classified"],
+            [result["status"] for result in results],
+        )
+        self.assertEqual(2, len(retriever.urls))
+        self.assertEqual(2, context.calls)
+
+    def test_time_budget_error_takes_precedence_for_unstarted_duplicate_id(self):
+        requests = [
+            _request("repeated-id"),
+            _request("repeated-id"),
+        ]
+        retriever = _TrackingRetriever()
+        context = _RemainingTimeContext([1001, 1000])
+
+        with patch.dict(
+            "os.environ",
+            {"DOCUMENT_CLASSIFICATION_BATCH_TIME_RESERVE_MS": "1000"},
+        ):
+            results = lambda_handler(
+                requests,
+                context,
+                retriever=retriever,
+                extractor=_SuccessExtractor(),
+                classifier=_QuoteClassifier(),
+            )
+
+        self.assertEqual("classified", results[0]["status"])
+        self.assertEqual(
+            {
+                "request_id": "repeated-id",
+                "error": {"code": "BATCH_TIME_BUDGET_EXCEEDED"},
+            },
+            results[1],
+        )
+        self.assertEqual(["mock://fixtures/document.pdf"], retriever.urls)
+        self.assertEqual(2, context.calls)
+
+    def test_lambda_batch_time_reserve_is_configurable(self):
+        requests = [_request("request-before-reserve"), _request("request-at-reserve")]
+        context = _RemainingTimeContext([251, 250])
+
+        with patch.dict(
+            "os.environ",
+            {"DOCUMENT_CLASSIFICATION_BATCH_TIME_RESERVE_MS": "250"},
+        ):
+            results = lambda_handler(
+                requests,
+                context,
+                retriever=_TrackingRetriever(),
+                extractor=_SuccessExtractor(),
+                classifier=_QuoteClassifier(),
+            )
+
+        self.assertEqual("classified", results[0]["status"])
+        self.assertEqual(
+            "BATCH_TIME_BUDGET_EXCEEDED",
+            results[1]["error"]["code"],
+        )
+
+    def test_lambda_batch_uses_provisional_default_time_reserve(self):
+        context = _RemainingTimeContext([1000])
+
+        with patch.dict("os.environ", {}, clear=True):
+            results = lambda_handler(
+                [_request("request-at-default-reserve")],
+                context,
+                retriever=_TrackingRetriever(),
+                extractor=_SuccessExtractor(),
+                classifier=_QuoteClassifier(),
+            )
+
+        self.assertEqual(
+            "BATCH_TIME_BUDGET_EXCEEDED",
+            results[0]["error"]["code"],
+        )
+
     def test_empty_batch_is_rejected_before_retrieval(self):
         retriever = _TrackingRetriever()
 
@@ -504,6 +642,16 @@ class _TrackingRetriever:
     def retrieve(self, url):
         self.urls.append(url)
         return b"mock document"
+
+
+class _RemainingTimeContext:
+    def __init__(self, remaining_times):
+        self.remaining_times = iter(remaining_times)
+        self.calls = 0
+
+    def get_remaining_time_in_millis(self):
+        self.calls += 1
+        return next(self.remaining_times)
 
 
 class _SuccessExtractor:

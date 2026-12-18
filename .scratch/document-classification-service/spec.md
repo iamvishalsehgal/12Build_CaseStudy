@@ -124,6 +124,7 @@ PYTHONPATH=src .venv/bin/python scripts/classify_request.py "$HOME/Downloads/req
 - Reject later occurrences of a duplicate non-empty request ID with `DUPLICATE_REQUEST_ID`; the first valid ID reserves it even if its item later fails. IDs are batch correlation only, not an idempotency mechanism across invocations.
 - Empty arrays return `EMPTY_BATCH`; arrays larger than 10 return `BATCH_TOO_LARGE` with `max_items` and `actual_items`, before processing, and batch-level failures have no document request ID. Other invalid top-level values retain `INVALID_REQUEST`.
 - Before each Lambda item, check remaining invocation time against a configured reserve and return `BATCH_TIME_BUDGET_EXCEEDED` for work not started, preserving a valid item request ID for correlation. This cannot prevent an in-flight hard timeout from losing a synchronous response.
+- Configure the Lambda reserve with `DOCUMENT_CLASSIFICATION_BATCH_TIME_RESERVE_MS`; the 1000 ms default is provisional and must not be presented as production-calibrated. Tune it using representative document and runtime measurements. The local JSON runner does not use this Lambda guard.
 - Do not infer production byte/page limits from synthetic fixtures. Measure representative, anonymized documents and resource use first; keep production readiness contingent on secure retrieval, authorization, limits, and redacted observability.
 
 ## Testing Decisions

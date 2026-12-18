@@ -1,3 +1,4 @@
+import os
 from base64 import b64decode
 from document_classifier.errors import ProcessingError
 from document_classifier.classification import RulesDocumentClassifier
@@ -34,6 +35,8 @@ _DEFAULT_DOCUMENT_PDF = (
     "dHhyZWYKMTAxNAolJUVPRgo="
 )
 _MAX_BATCH_ITEMS = 10
+_DEFAULT_BATCH_TIME_RESERVE_MS = 1000
+_BATCH_TIME_RESERVE_ENV_VAR = "DOCUMENT_CLASSIFICATION_BATCH_TIME_RESERVE_MS"
 
 
 def compose_dependencies(retriever=None, extractor=None, classifier=None):
@@ -57,6 +60,24 @@ def _processing_error(request_id, code):
 
 def _batch_error(code, **details):
     return {"error": {"code": code, **details}}
+
+
+def _configured_batch_time_reserve_ms():
+    configured_value = os.environ.get(
+        _BATCH_TIME_RESERVE_ENV_VAR,
+        str(_DEFAULT_BATCH_TIME_RESERVE_MS),
+    )
+    try:
+        reserve_ms = int(configured_value)
+    except ValueError as error:
+        raise ValueError(
+            f"{_BATCH_TIME_RESERVE_ENV_VAR} must be a non-negative integer"
+        ) from error
+    if reserve_ms < 0:
+        raise ValueError(
+            f"{_BATCH_TIME_RESERVE_ENV_VAR} must be a non-negative integer"
+        )
+    return reserve_ms
 
 
 def classify_document(event, retriever=None, extractor=None, classifier=None):
@@ -169,6 +190,9 @@ def lambda_handler(event, context=None, retriever=None, extractor=None, classifi
                 actual_items=len(event),
             )
 
+        time_reserve_ms = (
+            _configured_batch_time_reserve_ms() if context is not None else None
+        )
         retriever, extractor, classifier = compose_dependencies(
             retriever=retriever,
             extractor=extractor,
@@ -176,15 +200,31 @@ def lambda_handler(event, context=None, retriever=None, extractor=None, classifi
         )
         seen_request_ids = set()
         results = []
+        time_budget_exhausted = False
         for item in event:
             request_id = item.get("request_id") if isinstance(item, dict) else None
+            duplicate_request_id = False
             if isinstance(request_id, str) and request_id:
-                if request_id in seen_request_ids:
+                duplicate_request_id = request_id in seen_request_ids
+                if not duplicate_request_id:
+                    seen_request_ids.add(request_id)
+
+            if context is not None:
+                if time_budget_exhausted or (
+                    context.get_remaining_time_in_millis() <= time_reserve_ms
+                ):
+                    time_budget_exhausted = True
                     results.append(
-                        _processing_error(request_id, "DUPLICATE_REQUEST_ID")
+                        _processing_error(
+                            request_id,
+                            "BATCH_TIME_BUDGET_EXCEEDED",
+                        )
                     )
                     continue
-                seen_request_ids.add(request_id)
+
+            if duplicate_request_id:
+                results.append(_processing_error(request_id, "DUPLICATE_REQUEST_ID"))
+                continue
 
             results.append(
                 classify_document(
