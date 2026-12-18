@@ -32,6 +32,102 @@ class FixtureGenerationTest(unittest.TestCase):
         ]
         self.assertEqual(len(fixture_ids), len(set(fixture_ids)))
 
+    def test_validation_ambiguity_cases_cover_conflict_and_insufficient_evidence(self):
+        with tempfile.TemporaryDirectory() as output:
+            output_dir = Path(output)
+            manifest = generate_fixtures(output_dir)
+            validation_ambiguous = [
+                record
+                for record in manifest["classification"]
+                if record["split"] == "validation"
+                and record["status"] == "ambiguous"
+            ]
+            self.assertEqual(12, len(validation_ambiguous))
+            self.assertEqual(
+                {"conflicting", "insufficient"},
+                {record["ambiguity_type"] for record in validation_ambiguous},
+            )
+            self.assertEqual(
+                {"conflicting": 6, "insufficient": 6},
+                {
+                    ambiguity_type: sum(
+                        record["ambiguity_type"] == ambiguity_type
+                        for record in validation_ambiguous
+                    )
+                    for ambiguity_type in ("conflicting", "insufficient")
+                },
+            )
+            strong_signals = {
+                "quote": ("quotation", "quote", "estimate", "quoted"),
+                "drawing": (
+                    "technical drawing",
+                    "floor plan",
+                    "site plan",
+                    "blueprint",
+                ),
+                "specification": (
+                    "technical specification",
+                    "material specification",
+                ),
+                "bill_of_quantities": ("bill of quantities", "quantity schedule"),
+                "contract": ("contract", "agreement", "terms and conditions"),
+            }
+            for record in validation_ambiguous:
+                if record["ambiguity_type"] != "conflicting":
+                    continue
+                text = (output_dir / record["path"]).read_text().lower()
+                signalled_categories = {
+                    category
+                    for category, phrases in strong_signals.items()
+                    if any(phrase in text for phrase in phrases)
+                }
+                self.assertGreaterEqual(
+                    len(signalled_categories),
+                    2,
+                    msg=record["fixture_id"],
+                )
+
+    def test_expanding_validation_does_not_change_final_test_fixture_ids(self):
+        with tempfile.TemporaryDirectory() as output:
+            manifest = generate_fixtures(Path(output))
+
+        final_test_ids = {
+            record["fixture_id"]
+            for record in manifest["classification"]
+            if record["split"] == "final_test"
+        }
+        self.assertEqual(
+            {
+                "fixture-final_test-{0:03d}".format(sequence)
+                for sequence in range(29, 43)
+            },
+            final_test_ids,
+        )
+
+    def test_ambiguous_fixture_text_is_disjoint_across_splits(self):
+        with tempfile.TemporaryDirectory() as output:
+            output_dir = Path(output)
+            manifest = generate_fixtures(output_dir)
+            texts_by_split = {
+                split: {
+                    (output_dir / record["path"]).read_text().strip()
+                    for record in manifest["classification"]
+                    if record["split"] == split
+                    and record["status"] == "ambiguous"
+                }
+                for split in EXPECTED_SPLITS
+            }
+
+            self.assertTrue(
+                texts_by_split["training"].isdisjoint(texts_by_split["validation"])
+            )
+            self.assertTrue(
+                texts_by_split["training"].isdisjoint(texts_by_split["final_test"])
+            )
+            self.assertTrue(
+                texts_by_split["validation"].isdisjoint(texts_by_split["final_test"])
+            )
+
     def test_generates_all_categories_and_ambiguous_outcomes_for_each_split(self):
         with tempfile.TemporaryDirectory() as output:
             manifest = generate_fixtures(Path(output))
