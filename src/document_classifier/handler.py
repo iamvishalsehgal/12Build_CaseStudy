@@ -33,6 +33,7 @@ _DEFAULT_DOCUMENT_PDF = (
     "ZXN0IChvcGVuc291cmNlKQoKL0luZm8gNSAwIFIKL1Jvb3QgNCAwIFIKL1NpemUgOAo+PgpzdGFy"
     "dHhyZWYKMTAxNAolJUVPRgo="
 )
+_MAX_BATCH_ITEMS = 10
 
 
 def compose_dependencies(retriever=None, extractor=None, classifier=None):
@@ -52,6 +53,10 @@ def _processing_error(request_id, code):
         "request_id": request_id,
         "error": {"code": code},
     }
+
+
+def _batch_error(code, **details):
+    return {"error": {"code": code, **details}}
 
 
 def classify_document(event, retriever=None, extractor=None, classifier=None):
@@ -154,6 +159,31 @@ def classify_document(event, retriever=None, extractor=None, classifier=None):
 
 
 def lambda_handler(event, context=None, retriever=None, extractor=None, classifier=None):
+    if isinstance(event, list):
+        if not event:
+            return _batch_error("EMPTY_BATCH")
+        if len(event) > _MAX_BATCH_ITEMS:
+            return _batch_error(
+                "BATCH_TOO_LARGE",
+                max_items=_MAX_BATCH_ITEMS,
+                actual_items=len(event),
+            )
+
+        retriever, extractor, classifier = compose_dependencies(
+            retriever=retriever,
+            extractor=extractor,
+            classifier=classifier,
+        )
+        return [
+            classify_document(
+                item,
+                retriever=retriever,
+                extractor=extractor,
+                classifier=classifier,
+            )
+            for item in event
+        ]
+
     return classify_document(
         event,
         retriever=retriever,

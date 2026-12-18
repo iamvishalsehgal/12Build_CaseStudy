@@ -87,6 +87,129 @@ class PublicHandlerTest(unittest.TestCase):
         self.assertEqual("request-lambda", result["request_id"])
         self.assertEqual("quote", result["category"])
 
+    def test_lambda_adapter_returns_ordered_result_for_each_batch_item(self):
+        requests = [
+            _request("request-first"),
+            _request("request-missing"),
+            _request("request-last"),
+        ]
+        requests[1]["document_url"] = "mock://fixtures/missing.pdf"
+        retriever = _SelectiveFailingRetriever("mock://fixtures/missing.pdf")
+
+        results = lambda_handler(
+            requests,
+            None,
+            retriever=retriever,
+            extractor=_SuccessExtractor(),
+            classifier=_QuoteClassifier(),
+        )
+
+        self.assertEqual(
+            [
+                {
+                    "request_id": "request-first",
+                    "status": "classified",
+                    "category": "quote",
+                    "confidence": 0.87,
+                },
+                {
+                    "request_id": "request-missing",
+                    "error": {"code": "DOCUMENT_NOT_FOUND"},
+                },
+                {
+                    "request_id": "request-last",
+                    "status": "classified",
+                    "category": "quote",
+                    "confidence": 0.87,
+                },
+            ],
+            results,
+        )
+        self.assertEqual(
+            [
+                "mock://fixtures/document.pdf",
+                "mock://fixtures/missing.pdf",
+                "mock://fixtures/document.pdf",
+            ],
+            retriever.urls,
+        )
+
+    def test_lambda_adapter_preserves_array_shape_for_one_request(self):
+        results = lambda_handler(
+            [_request("request-single-item-array")],
+            None,
+            retriever=_SuccessRetriever(),
+            extractor=_SuccessExtractor(),
+            classifier=_QuoteClassifier(),
+        )
+
+        self.assertIsInstance(results, list)
+        self.assertEqual(1, len(results))
+        self.assertEqual("request-single-item-array", results[0]["request_id"])
+        self.assertEqual("quote", results[0]["category"])
+
+    def test_batch_of_ten_items_is_accepted(self):
+        requests = [_request(f"request-{index}") for index in range(10)]
+
+        results = lambda_handler(
+            requests,
+            None,
+            retriever=_SuccessRetriever(),
+            extractor=_SuccessExtractor(),
+            classifier=_QuoteClassifier(),
+        )
+
+        self.assertEqual(10, len(results))
+        self.assertEqual(
+            [request["request_id"] for request in requests],
+            [result["request_id"] for result in results],
+        )
+
+    def test_empty_batch_is_rejected_before_retrieval(self):
+        retriever = _TrackingRetriever()
+
+        result = lambda_handler(
+            [],
+            None,
+            retriever=retriever,
+            extractor=_SuccessExtractor(),
+            classifier=_QuoteClassifier(),
+        )
+
+        self.assertEqual({"error": {"code": "EMPTY_BATCH"}}, result)
+        self.assertEqual([], retriever.urls)
+
+    def test_oversized_batch_is_rejected_before_processing_malformed_positions(self):
+        retriever = _TrackingRetriever()
+
+        result = lambda_handler(
+            [None] * 11,
+            None,
+            retriever=retriever,
+            extractor=_SuccessExtractor(),
+            classifier=_QuoteClassifier(),
+        )
+
+        self.assertEqual(
+            {
+                "error": {
+                    "code": "BATCH_TOO_LARGE",
+                    "max_items": 10,
+                    "actual_items": 11,
+                }
+            },
+            result,
+        )
+        self.assertEqual([], retriever.urls)
+
+    def test_invalid_non_array_top_level_retains_invalid_request_error(self):
+        result = lambda_handler("not a request", None)
+
+        self.assertEqual(
+            {"request_id": None, "error": {"code": "INVALID_REQUEST"}},
+            result,
+        )
+
     def test_standard_lambda_adapter_uses_deterministic_default_dependencies(self):
         result = lambda_handler(_request("request-default"), None)
 
@@ -201,6 +324,27 @@ class _FailingRetriever:
 
     def retrieve(self, url):
         raise ProcessingError(self.code)
+
+
+class _SelectiveFailingRetriever:
+    def __init__(self, failing_url):
+        self.failing_url = failing_url
+        self.urls = []
+
+    def retrieve(self, url):
+        self.urls.append(url)
+        if url == self.failing_url:
+            raise ProcessingError("DOCUMENT_NOT_FOUND")
+        return b"mock document"
+
+
+class _TrackingRetriever:
+    def __init__(self):
+        self.urls = []
+
+    def retrieve(self, url):
+        self.urls.append(url)
+        return b"mock document"
 
 
 class _SuccessExtractor:
