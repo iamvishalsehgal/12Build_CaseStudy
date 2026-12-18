@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -20,6 +21,7 @@ CATEGORIES = (
     "other",
 )
 _AMBIGUOUS = "ambiguous"
+SELECTED_RULES_THRESHOLD = 0.6000000000000001
 _THRESHOLD_CRITERION = (
     "maximum category macro-F1 minus ambiguous false-acceptance rate; "
     "ties choose the higher threshold"
@@ -100,6 +102,51 @@ def evaluate_validation_fixtures(fixture_dir):
         "fixture_count": len(validation_records),
         "training_category_fixture_count": len(training_examples),
         "approaches": approaches,
+        "processing_outcomes": _processing_outcomes(fixture_dir, manifest),
+    }
+
+
+def evaluate_final_test_fixtures(fixture_dir):
+    fixture_dir = Path(fixture_dir)
+    manifest = json.loads((fixture_dir / "manifest.json").read_text())
+    final_test_records = [
+        record
+        for record in manifest["classification"]
+        if record["split"] == "final_test"
+    ]
+    if not final_test_records:
+        raise ValueError("The fixture manifest contains no final-test records")
+
+    predictions = _predict(
+        final_test_records,
+        fixture_dir,
+        RulesDocumentClassifier(),
+        use_text=True,
+    )
+    predictions = [
+        _apply_threshold(prediction, SELECTED_RULES_THRESHOLD)
+        for prediction in predictions
+    ]
+    metrics = _classification_metrics(final_test_records, predictions)
+    metrics.pop("selection_score")
+
+    return {
+        "evaluation_split": "final_test",
+        "evaluation_purpose": "locked_final_evaluation",
+        "evaluation_count": metrics["category_fixture_count"],
+        "manifest_sha256": hashlib.sha256(
+            (fixture_dir / "manifest.json").read_bytes()
+        ).hexdigest(),
+        "evidence_type": "synthetic-fixtures",
+        "limitation": (
+            "These synthetic-fixture results do not establish production reliability."
+        ),
+        "selected_approach": "extraction_enabled_rules",
+        "threshold": SELECTED_RULES_THRESHOLD,
+        "threshold_source_split": "validation",
+        "final_test_used": True,
+        "fixture_count": len(final_test_records),
+        "metrics": metrics,
         "processing_outcomes": _processing_outcomes(fixture_dir, manifest),
     }
 
@@ -393,12 +440,22 @@ def _processing_outcomes(fixture_dir, manifest):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Evaluate classifier baselines using validation fixtures only."
+        description="Evaluate classifier baselines on validation or final-test fixtures."
     )
     parser.add_argument("fixture_dir", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--final-test",
+        action="store_true",
+        help="Run the locked final evaluation once; do not tune from its results.",
+    )
     arguments = parser.parse_args(argv)
-    report = evaluate_validation_fixtures(arguments.fixture_dir)
+    evaluator = (
+        evaluate_final_test_fixtures
+        if arguments.final_test
+        else evaluate_validation_fixtures
+    )
+    report = evaluator(arguments.fixture_dir)
     rendered = json.dumps(report, indent=2, sort_keys=True) + "\n"
     if arguments.output:
         arguments.output.write_text(rendered)

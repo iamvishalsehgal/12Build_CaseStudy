@@ -68,8 +68,8 @@ baseline.
   split only; lowercase alphanumeric word tokens and Laplace smoothing of 1.
 - **Selected threshold:** `0.6000000000000001` for the extraction-enabled
   rules comparison, selected using validation only.
-- **Final-test use:** none during training or selection. Final-test evaluation
-  is reserved for the next ticket.
+- **Final-test use:** no final-test data was used for training or selection.
+  One locked evaluation is recorded in `docs/final-evaluation.json`.
 
 The Naive Bayes confidence is a model score, not a calibrated probability.
 Neither approach has enough synthetic evidence to support production
