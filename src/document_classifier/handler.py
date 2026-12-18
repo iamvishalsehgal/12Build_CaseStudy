@@ -174,15 +174,27 @@ def lambda_handler(event, context=None, retriever=None, extractor=None, classifi
             extractor=extractor,
             classifier=classifier,
         )
-        return [
-            classify_document(
-                item,
-                retriever=retriever,
-                extractor=extractor,
-                classifier=classifier,
+        seen_request_ids = set()
+        results = []
+        for item in event:
+            request_id = item.get("request_id") if isinstance(item, dict) else None
+            if isinstance(request_id, str) and request_id:
+                if request_id in seen_request_ids:
+                    results.append(
+                        _processing_error(request_id, "DUPLICATE_REQUEST_ID")
+                    )
+                    continue
+                seen_request_ids.add(request_id)
+
+            results.append(
+                classify_document(
+                    item,
+                    retriever=retriever,
+                    extractor=extractor,
+                    classifier=classifier,
+                )
             )
-            for item in event
-        ]
+        return results
 
     return classify_document(
         event,

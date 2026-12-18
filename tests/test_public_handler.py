@@ -165,6 +165,165 @@ class PublicHandlerTest(unittest.TestCase):
             [result["request_id"] for result in results],
         )
 
+    def test_batch_rejects_later_duplicate_request_id_at_its_position(self):
+        requests = [
+            _request("duplicate-id"),
+            _request("duplicate-id"),
+            _request("request-after-duplicate"),
+        ]
+        retriever = _TrackingRetriever()
+
+        results = lambda_handler(
+            requests,
+            None,
+            retriever=retriever,
+            extractor=_SuccessExtractor(),
+            classifier=_QuoteClassifier(),
+        )
+
+        self.assertEqual(
+            [
+                {
+                    "request_id": "duplicate-id",
+                    "status": "classified",
+                    "category": "quote",
+                    "confidence": 0.87,
+                },
+                {
+                    "request_id": "duplicate-id",
+                    "error": {"code": "DUPLICATE_REQUEST_ID"},
+                },
+                {
+                    "request_id": "request-after-duplicate",
+                    "status": "classified",
+                    "category": "quote",
+                    "confidence": 0.87,
+                },
+            ],
+            results,
+        )
+        self.assertEqual(
+            [
+                "mock://fixtures/document.pdf",
+                "mock://fixtures/document.pdf",
+            ],
+            retriever.urls,
+        )
+
+    def test_batch_reserves_request_id_when_first_item_processing_fails(self):
+        requests = [
+            _request("reused-id"),
+            _request("reused-id"),
+            _request("request-after-failure"),
+        ]
+        requests[0]["document_url"] = "mock://fixtures/missing.pdf"
+        retriever = _SelectiveFailingRetriever("mock://fixtures/missing.pdf")
+
+        results = lambda_handler(
+            requests,
+            None,
+            retriever=retriever,
+            extractor=_SuccessExtractor(),
+            classifier=_QuoteClassifier(),
+        )
+
+        self.assertEqual(
+            [
+                {
+                    "request_id": "reused-id",
+                    "error": {"code": "DOCUMENT_NOT_FOUND"},
+                },
+                {
+                    "request_id": "reused-id",
+                    "error": {"code": "DUPLICATE_REQUEST_ID"},
+                },
+                {
+                    "request_id": "request-after-failure",
+                    "status": "classified",
+                    "category": "quote",
+                    "confidence": 0.87,
+                },
+            ],
+            results,
+        )
+        self.assertEqual(
+            [
+                "mock://fixtures/missing.pdf",
+                "mock://fixtures/document.pdf",
+            ],
+            retriever.urls,
+        )
+
+    def test_batch_request_id_comparison_is_case_sensitive(self):
+        requests = [_request("Request-ID"), _request("request-id")]
+
+        results = lambda_handler(
+            requests,
+            None,
+            retriever=_TrackingRetriever(),
+            extractor=_SuccessExtractor(),
+            classifier=_QuoteClassifier(),
+        )
+
+        self.assertEqual(
+            ["Request-ID", "request-id"],
+            [result["request_id"] for result in results],
+        )
+        self.assertEqual(
+            ["classified", "classified"],
+            [result["status"] for result in results],
+        )
+
+    def test_invalid_request_ids_follow_handler_validation_without_reservation(self):
+        requests = [_request(17), _request(17)]
+        retriever = _TrackingRetriever()
+
+        results = lambda_handler(
+            requests,
+            None,
+            retriever=retriever,
+            extractor=_SuccessExtractor(),
+            classifier=_QuoteClassifier(),
+        )
+
+        self.assertEqual(
+            [
+                {
+                    "request_id": 17,
+                    "error": {"code": "INVALID_REQUEST_ID"},
+                },
+                {
+                    "request_id": 17,
+                    "error": {"code": "INVALID_REQUEST_ID"},
+                },
+            ],
+            results,
+        )
+        self.assertEqual([], retriever.urls)
+
+    def test_request_id_duplication_is_scoped_to_each_batch(self):
+        retriever = _TrackingRetriever()
+        request = _request("per-batch-id")
+
+        first_result = lambda_handler(
+            [request],
+            None,
+            retriever=retriever,
+            extractor=_SuccessExtractor(),
+            classifier=_QuoteClassifier(),
+        )
+        second_result = lambda_handler(
+            [request],
+            None,
+            retriever=retriever,
+            extractor=_SuccessExtractor(),
+            classifier=_QuoteClassifier(),
+        )
+
+        self.assertEqual("classified", first_result[0]["status"])
+        self.assertEqual("classified", second_result[0]["status"])
+        self.assertEqual(2, len(retriever.urls))
+
     def test_empty_batch_is_rejected_before_retrieval(self):
         retriever = _TrackingRetriever()
 
