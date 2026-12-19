@@ -1,0 +1,10 @@
+{
+  "request_id": "3249d090-44fd-5dc9-ab43-54076665e200",
+  "document_url": "mock://fixtures/quotation.pdf",
+  "metadata": {
+    "document_id": "doc-001",
+    "tenant_id": "tenant-demo",
+    "file_name": "quotation.pdf",
+    "mime_type": "application/pdf"
+  }
+}
