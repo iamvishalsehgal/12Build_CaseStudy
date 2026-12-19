@@ -1,0 +1,10 @@
+{
+  "request_id": "e4cec4e7-0cdd-56b1-b864-223913e8497f",
+  "document_url": "mock://fixtures/04-boq.pdf",
+  "metadata": {
+    "document_id": "doc-004",
+    "tenant_id": "tenant-demo",
+    "file_name": "04-boq.pdf",
+    "mime_type": "application/pdf"
+  }
+}

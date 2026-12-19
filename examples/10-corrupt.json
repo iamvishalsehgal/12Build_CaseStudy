@@ -1,0 +1,10 @@
+{
+  "request_id": "6bb3e4f0-9b21-58f3-a396-e401c853bfb1",
+  "document_url": "mock://fixtures/10-corrupt.pdf",
+  "metadata": {
+    "document_id": "doc-010",
+    "tenant_id": "tenant-demo",
+    "file_name": "10-corrupt.pdf",
+    "mime_type": "application/pdf"
+  }
+}

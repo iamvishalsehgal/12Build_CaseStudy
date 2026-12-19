@@ -1,0 +1,102 @@
+[
+  {
+    "request_id": "037ee21d-c540-5299-8391-f3c422319924",
+    "document_url": "mock://fixtures/01-quotation.pdf",
+    "metadata": {
+      "document_id": "doc-001",
+      "tenant_id": "tenant-demo",
+      "file_name": "01-quotation.pdf",
+      "mime_type": "application/pdf"
+    }
+  },
+  {
+    "request_id": "90fc1d3c-cf7b-5798-807d-d5456b5ab9db",
+    "document_url": "mock://fixtures/02-drawing.pdf",
+    "metadata": {
+      "document_id": "doc-002",
+      "tenant_id": "tenant-demo",
+      "file_name": "02-drawing.pdf",
+      "mime_type": "application/pdf"
+    }
+  },
+  {
+    "request_id": "e7e3c7a6-653a-55b1-ac7a-e24a2c63062c",
+    "document_url": "mock://fixtures/03-specification.pdf",
+    "metadata": {
+      "document_id": "doc-003",
+      "tenant_id": "tenant-demo",
+      "file_name": "03-specification.pdf",
+      "mime_type": "application/pdf"
+    }
+  },
+  {
+    "request_id": "e4cec4e7-0cdd-56b1-b864-223913e8497f",
+    "document_url": "mock://fixtures/04-boq.pdf",
+    "metadata": {
+      "document_id": "doc-004",
+      "tenant_id": "tenant-demo",
+      "file_name": "04-boq.pdf",
+      "mime_type": "application/pdf"
+    }
+  },
+  {
+    "request_id": "90d53d92-2e97-5e32-8bb4-32eda9782899",
+    "document_url": "mock://fixtures/05-contract.pdf",
+    "metadata": {
+      "document_id": "doc-005",
+      "tenant_id": "tenant-demo",
+      "file_name": "05-contract.pdf",
+      "mime_type": "application/pdf"
+    }
+  },
+  {
+    "request_id": "7e768e46-067e-5d45-b6ff-2d539683d06a",
+    "document_url": "mock://fixtures/06-other.pdf",
+    "metadata": {
+      "document_id": "doc-006",
+      "tenant_id": "tenant-demo",
+      "file_name": "06-other.pdf",
+      "mime_type": "application/pdf"
+    }
+  },
+  {
+    "request_id": "e7163b89-38e1-5cdd-81d9-066daad0cc3f",
+    "document_url": "mock://fixtures/07-ambiguous.pdf",
+    "metadata": {
+      "document_id": "doc-007",
+      "tenant_id": "tenant-demo",
+      "file_name": "07-ambiguous.pdf",
+      "mime_type": "application/pdf"
+    }
+  },
+  {
+    "request_id": "9cb479f7-d49b-5cf0-9338-6eb0d33f9d04",
+    "document_url": "mock://fixtures/08-sparse.pdf",
+    "metadata": {
+      "document_id": "doc-008",
+      "tenant_id": "tenant-demo",
+      "file_name": "08-sparse.pdf",
+      "mime_type": "application/pdf"
+    }
+  },
+  {
+    "request_id": "9dcc1eaa-6f1b-5f5d-8f1f-9e7fc5afe5cf",
+    "document_url": "mock://fixtures/09-empty.pdf",
+    "metadata": {
+      "document_id": "doc-009",
+      "tenant_id": "tenant-demo",
+      "file_name": "09-empty.pdf",
+      "mime_type": "application/pdf"
+    }
+  },
+  {
+    "request_id": "6bb3e4f0-9b21-58f3-a396-e401c853bfb1",
+    "document_url": "mock://fixtures/10-corrupt.pdf",
+    "metadata": {
+      "document_id": "doc-010",
+      "tenant_id": "tenant-demo",
+      "file_name": "10-corrupt.pdf",
+      "mime_type": "application/pdf"
+    }
+  }
+]

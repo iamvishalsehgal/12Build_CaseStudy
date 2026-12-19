@@ -1,0 +1,10 @@
+{
+  "request_id": "e7e3c7a6-653a-55b1-ac7a-e24a2c63062c",
+  "document_url": "mock://fixtures/03-specification.pdf",
+  "metadata": {
+    "document_id": "doc-003",
+    "tenant_id": "tenant-demo",
+    "file_name": "03-specification.pdf",
+    "mime_type": "application/pdf"
+  }
+}

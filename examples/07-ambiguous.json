@@ -1,0 +1,10 @@
+{
+  "request_id": "e7163b89-38e1-5cdd-81d9-066daad0cc3f",
+  "document_url": "mock://fixtures/07-ambiguous.pdf",
+  "metadata": {
+    "document_id": "doc-007",
+    "tenant_id": "tenant-demo",
+    "file_name": "07-ambiguous.pdf",
+    "mime_type": "application/pdf"
+  }
+}

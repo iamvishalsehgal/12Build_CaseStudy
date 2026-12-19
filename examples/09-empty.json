@@ -1,0 +1,10 @@
+{
+  "request_id": "9dcc1eaa-6f1b-5f5d-8f1f-9e7fc5afe5cf",
+  "document_url": "mock://fixtures/09-empty.pdf",
+  "metadata": {
+    "document_id": "doc-009",
+    "tenant_id": "tenant-demo",
+    "file_name": "09-empty.pdf",
+    "mime_type": "application/pdf"
+  }
+}

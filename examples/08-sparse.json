@@ -1,0 +1,10 @@
+{
+  "request_id": "9cb479f7-d49b-5cf0-9338-6eb0d33f9d04",
+  "document_url": "mock://fixtures/08-sparse.pdf",
+  "metadata": {
+    "document_id": "doc-008",
+    "tenant_id": "tenant-demo",
+    "file_name": "08-sparse.pdf",
+    "mime_type": "application/pdf"
+  }
+}
