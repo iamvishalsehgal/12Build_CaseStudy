@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import os
 import stat
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from document_classifier.extraction import PypdfTextExtractor
 from document_classifier.handler import classify_document, lambda_handler
 from document_classifier.retrieval import (
     FixtureDocumentRetriever,
+    LocalDocumentRetriever,
     MetadataFilenameCheckingRetriever,
     PdfDirectoryRetriever,
     fixture_name_from_url,
@@ -46,6 +48,10 @@ def _metadata_file_name(event):
 
 def _retriever_for_request(event, retriever):
     return MetadataFilenameCheckingRetriever(retriever, _metadata_file_name(event))
+
+
+def _request_directory(request_json_path):
+    return str(Path(os.path.abspath(request_json_path)).parent)
 
 
 def _read_pdf(pdf_path, request_id):
@@ -91,14 +97,18 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         description=(
             "Local development/demo runner for assignment-shaped JSON requests. "
-            "Use --pdf for one request or --pdf-dir for a request array; only "
-            "fixture-backed mock URLs are supported."
+            "With no PDF flag, each document_url names the PDF to read: "
+            "mock://fixtures/<name>.pdf (file next to the request JSON), a "
+            "relative path such as pdfs/<name>.pdf (under the request JSON's "
+            "directory), or file:///absolute/path/<name>.pdf. Use --pdf for one "
+            "request or --pdf-dir for a request array to supply the PDFs "
+            "explicitly via mock URLs. HTTP/HTTPS is never fetched."
         )
     )
     parser.add_argument(
         "request_json", help="Path to the assignment-shaped JSON request"
     )
-    pdf_source = parser.add_mutually_exclusive_group(required=True)
+    pdf_source = parser.add_mutually_exclusive_group()
     pdf_source.add_argument("--pdf", help="Absolute path to one local PDF")
     pdf_source.add_argument(
         "--pdf-dir", help="Absolute directory containing local PDFs for a batch"
@@ -142,7 +152,12 @@ def main(argv=None):
                 )
             )
         try:
-            retriever = PdfDirectoryRetriever(args.pdf_dir)
+            if args.pdf_dir is None:
+                retriever = LocalDocumentRetriever(
+                    _request_directory(args.request_json)
+                )
+            else:
+                retriever = PdfDirectoryRetriever(args.pdf_dir)
         except ProcessingError as error:
             return _print_result(
                 _error_result(
@@ -170,6 +185,28 @@ def main(argv=None):
                 request_id,
                 "INVALID_CLI_ARGUMENT",
                 "Use --pdf with a single JSON request object.",
+            )
+        )
+
+    if args.pdf is None:
+        try:
+            retriever = LocalDocumentRetriever(
+                _request_directory(args.request_json)
+            )
+        except ProcessingError as error:
+            return _print_result(
+                _error_result(
+                    request_id,
+                    error.code,
+                    "The request directory cannot be used to find PDFs.",
+                )
+            )
+        return _print_result(
+            classify_document(
+                event,
+                retriever=_retriever_for_request(event, retriever),
+                extractor=PypdfTextExtractor(),
+                classifier=RulesDocumentClassifier(),
             )
         )
 

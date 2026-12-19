@@ -53,6 +53,10 @@ For a JSON array, the planned command is:
 PYTHONPATH=src .venv/bin/python scripts/classify_request.py "$HOME/Downloads/requests.json" --pdf-dir "$HOME/Downloads/pdfs"
 ```
 
+### Locating the PDF from the request JSON
+
+When `scripts/classify_request.py` is run with neither `--pdf` nor `--pdf-dir`, the request JSON alone says where each PDF is, for a single object or an array. The local runner builds a `LocalDocumentRetriever` rooted at the request file's directory and accepts three forms of `document_url`: `mock://fixtures/<name>.pdf` (a file with that name in the request file's directory), a relative path such as `pdfs/<name>.pdf` (confined to that directory; `.`/`..` segments, absolute paths and symlinks are rejected), and `file:///absolute/path/<name>.pdf` (`.pdf` only, regular files only, no `.`/`..` segments, no symlinks). A string `metadata.file_name` must equal the PDF's file name in every form, otherwise the item returns `FIXTURE_FILENAME_MISMATCH`. HTTP/HTTPS URLs are still not fetched and return `INVALID_DOCUMENT_URL`. This is a local-development convenience only: the Lambda handler and its default fixture retriever are unchanged, so the public request contract does not grant filesystem access. `--pdf` and `--pdf-dir` keep their existing mock-URL-only behavior.
+
 ## User Stories
 
 1. As an integration engineer, I want to submit a document URL with metadata, so that another 12Build service can receive a classification.

@@ -27,7 +27,7 @@ Fictional documents and requests for trying the service. Nothing here is real pr
 ```json
 {
   "request_id": "3249d090-44fd-5dc9-ab43-54076665e200",
-  "document_url": "mock://fixtures/quotation.pdf",
+  "document_url": "pdfs/quotation.pdf",
   "metadata": {
     "document_id": "doc-001",
     "tenant_id": "tenant-demo",
@@ -37,8 +37,13 @@ Fictional documents and requests for trying the service. Nothing here is real pr
 }
 ```
 
-`document_url` uses the `mock://fixtures/<file>.pdf` scheme. The service does not fetch HTTP/HTTPS URLs; the
-local runner resolves the file name in the URL to a local PDF. If `metadata.file_name` is set it must match that name exactly.
+`document_url` is where the PDF is. When you run the local runner with no PDF flag it accepts:
+
+- a path relative to the request JSON, such as `pdfs/quotation.pdf` (used here; no `..`, no symlinks)
+- `mock://fixtures/<name>.pdf`, meaning a file with that name next to the request JSON
+- `file:///absolute/path/<name>.pdf`
+
+HTTP/HTTPS URLs are never fetched. If `metadata.file_name` is set it must equal the PDF's file name exactly.
 
 ## Result format
 
@@ -52,14 +57,15 @@ local runner resolves the file name in the URL to a local PDF. If `metadata.file
 
 ## Run it
 
-From the root of the 12Build_CaseStudy repository, with the package installed (`pip install -e .`):
+From the root of the 12Build_CaseStudy repository, with the package installed (`pip install -e .`).
+Give the runner only the JSON; it reads each PDF from the location named inside it:
 
 ```sh
 # one document
-python scripts/classify_request.py sample-pack/sample_request.json --pdf sample-pack/pdfs/quotation.pdf
+python scripts/classify_request.py examples/sample-pack/sample_request.json
 
 # the whole batch
-python scripts/classify_request.py sample-pack/batch_request.json --pdf-dir sample-pack/pdfs
+python scripts/classify_request.py examples/sample-pack/batch_request.json
 ```
 
 Results are synthetic-sample behaviour only and say nothing about accuracy on real construction documents.
