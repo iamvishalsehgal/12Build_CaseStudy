@@ -459,15 +459,28 @@ class ClassifyRequestIntegrationTest(unittest.TestCase):
         self.assertEqual("INVALID_REQUEST_JSON", result["error"]["code"])
         self.assertIn("valid JSON", result["error"]["message"])
 
-    def test_missing_request_argument_is_reported_by_argument_parser(self):
-        stderr = io.StringIO()
-        with contextlib.redirect_stderr(stderr):
-            with self.assertRaises(SystemExit) as raised:
-                main([])
+    def test_interactive_prompt_uses_json_shape_to_detect_single_or_batch(self):
+        for request_path, expected_text, expected_exit, expected_shape in (
+            ("examples/single-request.json", '"category": "quote"', 0, "{"),
+            ("examples/batch-requests.json", '"PDF_NO_TEXT"', 1, "["),
+        ):
+            with self.subTest(request_path=request_path):
+                output = io.StringIO()
+                with patch("builtins.input", return_value=request_path):
+                    with contextlib.redirect_stdout(output):
+                        exit_code = main([])
 
-        self.assertEqual(2, raised.exception.code)
-        self.assertIn("request_json", stderr.getvalue())
+                self.assertEqual(expected_exit, exit_code)
+                self.assertIn("Enter a request JSON path", output.getvalue())
+                self.assertIn(expected_text, output.getvalue())
+                result_json = output.getvalue().split("\n", 1)[1].lstrip()
+                self.assertTrue(result_json.startswith(expected_shape))
 
+    def test_interactive_prompt_can_exit_without_a_request(self):
+        with patch("builtins.input", return_value=""):
+            self.assertEqual(0, main([]))
+
+    def test_pdf_source_flags_remain_exclusive(self):
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             with self.assertRaises(SystemExit) as raised:

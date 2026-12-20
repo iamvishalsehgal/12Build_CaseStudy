@@ -93,6 +93,22 @@ def _read_pdf(pdf_path, request_id):
         )
 
 
+def _run_interactive():
+    print(
+        "Enter a request JSON path (for example, "
+        "examples/single-request.json or examples/batch-requests.json)."
+    )
+    try:
+        request_json = input("Request JSON file: ").strip()
+    except EOFError:
+        return 0
+
+    if not request_json or request_json.lower() in ("q", "quit"):
+        return 0
+
+    return main([str(Path(request_json).expanduser())])
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description=(
@@ -106,7 +122,9 @@ def main(argv=None):
         )
     )
     parser.add_argument(
-        "request_json", help="Path to the assignment-shaped JSON request"
+        "request_json",
+        nargs="?",
+        help="Path to the assignment-shaped JSON request",
     )
     pdf_source = parser.add_mutually_exclusive_group()
     pdf_source.add_argument("--pdf", help="Absolute path to one local PDF")
@@ -114,6 +132,10 @@ def main(argv=None):
         "--pdf-dir", help="Absolute directory containing local PDFs for a batch"
     )
     args = parser.parse_args(argv)
+    if args.request_json is None:
+        if args.pdf is not None or args.pdf_dir is not None:
+            parser.error("provide a request JSON path when using --pdf or --pdf-dir")
+        return _run_interactive()
 
     try:
         request_text = Path(args.request_json).read_text(encoding="utf-8")
