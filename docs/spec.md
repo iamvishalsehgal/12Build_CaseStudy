@@ -22,6 +22,8 @@ Provide a local development runner for a JSON request and a local PDF. Keep this
 
 The service entry point and local JSON runner will accept either one assignment-shaped request object or a top-level array of requests. A single object keeps the existing response shape. A non-empty array of at most 10 requests returns one standard result per item, in input order; an item-level error does not stop later items. Empty and oversized arrays fail before processing. Batch processing is sequential and delegates each item to the existing single-document handler.
 
+When the local JSON runner starts without a request-file argument or PDF flags, it prompts for a JSON file path. It detects single-request versus batch mode from the parsed JSON shape; users do not select a mode separately.
+
 The JSON request uses the assignment contract and a supported fixture URL:
 
 ```json
@@ -111,6 +113,7 @@ When `scripts/classify_request.py` is run with neither `--pdf` nor `--pdf-dir`, 
 50. As a developer, I want local metadata filenames checked against the URL-derived fixture filename, so that a mismatch cannot silently classify a different local file than it names.
 51. As a maintainer, I want duplicate request IDs handled deterministically within a batch, so that callers do not receive ambiguous correlation identifiers.
 52. As a Lambda operator, I want the router to avoid starting an item when the remaining invocation budget is insufficient, so that it can return structured outcomes for work it did not start.
+53. As a developer, I want the local JSON runner to prompt for a request-file path when invoked without arguments and infer single or batch mode from the JSON shape, so that I can run either form without selecting a mode.
 
 ## Implementation Decisions
 
@@ -138,9 +141,10 @@ When `scripts/classify_request.py` is run with neither `--pdf` nor `--pdf-dir`, 
 - Ask Lodewijk for anonymized representative examples, but proceed with synthetic fixtures without waiting.
 - Use the existing ADR for ambiguous status versus document category as the governing API decision.
 - Keep `scripts/classify_local_pdf.py` as the direct local-PDF runner and add `scripts/classify_request.py` as a separate JSON-contract runner.
+- When `scripts/classify_request.py` is invoked without a request path or PDF flags, prompt for a JSON file path and infer single or batch mode from whether the parsed content is an object or array.
 - The JSON-contract runner accepts a request JSON path and a local PDF path via `--pdf`. It reads and parses the JSON, reads the PDF bytes, derives the fixture key from the mock URL, and registers those bytes in `FixtureDocumentRetriever`.
 - Pass the original parsed JSON event to `classify_document`, injecting the fixture retriever, `PypdfTextExtractor`, and `RulesDocumentClassifier`. Do not duplicate handler validation, PDF extraction, or classification logic, and do not rewrite the public request contract.
-- Malformed JSON, missing CLI arguments, invalid/unreadable local PDF paths, corrupt PDFs, and unsupported URL schemes must be reported clearly. The fixture retriever remains the only retrieval implementation used by this local runner; HTTP/HTTPS URLs are not fetched.
+- Malformed JSON, invalid CLI argument combinations, invalid/unreadable local PDF paths, corrupt PDFs, and unsupported URL schemes must be reported clearly. A missing request-file argument without PDF flags starts the interactive path prompt. The fixture retriever remains the only retrieval implementation used by this local runner; HTTP/HTTPS URLs are not fetched.
 - Accept either a single request object or a top-level array at the service router. Keep `classify_document` as the single-document operation. A single object preserves its existing response; arrays return an array, including for one-item arrays.
 - Process arrays sequentially, with a maximum of 10 positions. Count malformed entries toward the limit, reject empty and oversized arrays before processing, preserve result order, and continue after item-level errors.
 - Return exactly one existing handler result per array position; do not add item indexes, filter errors, or append an aggregate summary.
@@ -163,7 +167,7 @@ The second seam is the classifier-comparison seam. It compares approaches agains
 
 The third seam group consists of narrow adapter tests for retrieval and extraction. Fixture retrieval tests cover known fixture lookup, missing documents, malformed mock URLs, and path-traversal attempts. Extraction tests cover valid text, sparse text, empty text, and corrupted PDFs.
 
-The local JSON-request runner is tested as a CLI boundary and through the actual public handler. Tests cover assignment-shaped request preservation, mapping the mock URL filename to the supplied PDF bytes, malformed JSON and missing arguments, invalid local paths, corrupt PDFs, and unsupported HTTP/HTTPS URLs. These tests must not invoke fixture generation or the locked final evaluation.
+The local JSON-request runner is tested as a CLI boundary and through the actual public handler. Tests cover interactive request-file input, object/array mode detection, assignment-shaped request preservation, mapping the mock URL filename to the supplied PDF bytes, malformed JSON and invalid CLI arguments, invalid local paths, corrupt PDFs, and unsupported HTTP/HTTPS URLs. These tests must not invoke fixture generation or the locked final evaluation.
 
 The batch router is tested through its public service boundary with injected dependencies. Cover single-object compatibility, one-item and multi-item arrays, exact ordering and cardinality, continuation after item errors, metadata and request-ID preservation, duplicate IDs, empty and oversized batches before retrieval, malformed positions counting toward the limit, top-level invalid input, and deadline exhaustion before an item starts. Test the local `--pdf-dir` adapter for URL-to-file mapping, filename mismatch, missing/unreadable/corrupt files, and directory confinement including symlinks. Verify no HTTP request is made.
 
